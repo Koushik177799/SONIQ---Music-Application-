@@ -17,17 +17,200 @@ val DarkTextSecondary = Color(0xFFBDBDBD)
 val DarkTextTertiary = Color(0xFF9E9E9E)
 
 // Light & Pure White Bases
-val LightBackground = Color(0xFFF1F5F9)
+val LightBackground = Color(0xFFF7F7F7)
 val PureWhiteBackground = Color(0xFFFFFFFF)
 val LightSurface = Color(0xFFFFFFFF)
-val LightSurfaceVariant = Color(0xFFE2E8F0)
-val LightSurfaceElevated = Color(0xFFCBD5E1)
-val LightCardBorder = Color(0x22000000)
-val LightTextPrimary = Color(0xFF000000)
-val LightTextSecondary = Color(0xFF666666)
+val LightSurfaceVariant = Color(0xFFEEEEEE)
+val LightSurfaceElevated = Color(0xFFE0E0E0)
+val LightCardBorder = Color(0xFF080808)
+val LightTextPrimary = Color(0xFF111111)
+val LightTextSecondary = Color(0xFF777777)
 val LightTextTertiary = Color(0xFF888888)
 
-// Accent Color Themes
+// Neo-Brutalist Default ("Classic 80s Vox") Palette Tokens
+val NeoBrutalBg = Color(0xFFF7F7F7)
+val NeoBrutalCard = Color(0xFFFFFFFF)
+val NeoBrutalTextPrimary = Color(0xFF111111)
+val NeoBrutalTextSecondary = Color(0xFF777777)
+val NeoBrutalBorder = Color(0xFF080808)
+val NeoBrutalPink = Color(0xFFF00078)
+val NeoBrutalYellow = Color(0xFFFFD900)
+val NeoBrutalCyan = Color(0xFF00DDE5)
+val NeoBrutalSeekTrack = Color(0xFF4A4656)
+
+// 7 Retro-Pop / Neo-Brutalist Theme Palettes matching the Settings color wheels
+enum class ThemePaletteOption(
+    val id: String,
+    val displayName: String,
+    val isDarkPalette: Boolean,
+    val background: Color,
+    val card: Color,
+    val textPrimary: Color,
+    val textSecondary: Color,
+    val border: Color,
+    val shadow: Color,
+    val pink: Color,
+    val yellow: Color,
+    val cyan: Color,
+    val wheelColors: List<Color>
+) {
+    CLASSIC_80S_VOX(
+        id = "classic_80s_vox",
+        displayName = "Classic 80s Vox",
+        isDarkPalette = false,
+        background = Color(0xFFF7F7F7),
+        card = Color(0xFFFFFFFF),
+        textPrimary = Color(0xFF111111),
+        textSecondary = Color(0xFF777777),
+        border = Color(0xFF080808),
+        shadow = Color(0xFF080808),
+        pink = Color(0xFFF00078),
+        yellow = Color(0xFFFFD900),
+        cyan = Color(0xFF00DDE5),
+        wheelColors = listOf(
+            Color(0xFFFF7A59),
+            Color(0xFFF00078),
+            Color(0xFFE11D48),
+            Color(0xFFFFD900),
+            Color(0xFFFF9F1C),
+            Color(0xFFFF595E)
+        )
+    ),
+    CYBER_POP(
+        id = "cyber_pop",
+        displayName = "Cyber Pop",
+        isDarkPalette = false,
+        background = Color(0xFFF4F7FB),
+        card = Color(0xFFFFFFFF),
+        textPrimary = Color(0xFF0E1117),
+        textSecondary = Color(0xFF5A6577),
+        border = Color(0xFF080808),
+        shadow = Color(0xFF080808),
+        pink = Color(0xFFFF006E),
+        yellow = Color(0xFFD4FF00),
+        cyan = Color(0xFF00C2FF),
+        wheelColors = listOf(
+            Color(0xFF00C2FF),
+            Color(0xFF0066FF),
+            Color(0xFF1E293B),
+            Color(0xFFFF006E),
+            Color(0xFFD4FF00),
+            Color(0xFF06B6D4)
+        )
+    ),
+    PASTEL_CANDY(
+        id = "pastel_candy",
+        displayName = "Pastel Candy",
+        isDarkPalette = false,
+        background = Color(0xFFFFF8F3),
+        card = Color(0xFFFFFFFF),
+        textPrimary = Color(0xFF141414),
+        textSecondary = Color(0xFF6E6A68),
+        border = Color(0xFF080808),
+        shadow = Color(0xFF080808),
+        pink = Color(0xFFFF5C8A),
+        yellow = Color(0xFFFFD166),
+        cyan = Color(0xFF06D6A0),
+        wheelColors = listOf(
+            Color(0xFF06D6A0),
+            Color(0xFFFFD166),
+            Color(0xFFFF9F1C),
+            Color(0xFFFF5C8A),
+            Color(0xFFFFC6FF),
+            Color(0xFF9BF6FF)
+        )
+    ),
+    MONOCHROME_INK(
+        id = "monochrome_ink",
+        displayName = "Monochrome Ink",
+        isDarkPalette = false,
+        background = Color(0xFFF2F2F2),
+        card = Color(0xFFFFFFFF),
+        textPrimary = Color(0xFF111111),
+        textSecondary = Color(0xFF666666),
+        border = Color(0xFF080808),
+        shadow = Color(0xFF080808),
+        pink = Color(0xFF111111),
+        yellow = Color(0xFFDADADA),
+        cyan = Color(0xFF333333),
+        wheelColors = listOf(
+            Color(0xFFE5E5E5),
+            Color(0xFFBDBDBD),
+            Color(0xFF9E9E9E),
+            Color(0xFFD4D4D4),
+            Color(0xFFEEEEEE),
+            Color(0xFF757575)
+        )
+    ),
+    MIDNIGHT_SYNTH(
+        id = "midnight_synth",
+        displayName = "Midnight Synth",
+        isDarkPalette = true,
+        background = Color(0xFF101018),
+        card = Color(0xFF1A1A26),
+        textPrimary = Color(0xFFF8F8FC),
+        textSecondary = Color(0xFFA0A4B8),
+        border = Color(0xFFF0F0F5),
+        shadow = Color(0xFF000000),
+        pink = Color(0xFFF00078),
+        yellow = Color(0xFFFFB703),
+        cyan = Color(0xFF00DDE5),
+        wheelColors = listOf(
+            Color(0xFF00DDE5),
+            Color(0xFF080808),
+            Color(0xFFF00078),
+            Color(0xFF111111),
+            Color(0xFFFF9F1C),
+            Color(0xFF0E7490)
+        )
+    ),
+    VINTAGE_GROOVE(
+        id = "vintage_groove",
+        displayName = "Vintage Groove",
+        isDarkPalette = true,
+        background = Color(0xFF171311),
+        card = Color(0xFF231D19),
+        textPrimary = Color(0xFFFAF5EF),
+        textSecondary = Color(0xFFB5A99E),
+        border = Color(0xFFEBDCCB),
+        shadow = Color(0xFF000000),
+        pink = Color(0xFFE76F51),
+        yellow = Color(0xFFE9C46A),
+        cyan = Color(0xFF2A9D8F),
+        wheelColors = listOf(
+            Color(0xFF2A9D8F),
+            Color(0xFFE76F51),
+            Color(0xFF4A3F35),
+            Color(0xFF264653),
+            Color(0xFFE9C46A),
+            Color(0xFF6B705C)
+        )
+    ),
+    MINT_ARCADE(
+        id = "mint_arcade",
+        displayName = "Mint Arcade",
+        isDarkPalette = false,
+        background = Color(0xFFF4FBF7),
+        card = Color(0xFFFFFFFF),
+        textPrimary = Color(0xFF111111),
+        textSecondary = Color(0xFF5D6B63),
+        border = Color(0xFF080808),
+        shadow = Color(0xFF080808),
+        pink = Color(0xFFFF4D8D),
+        yellow = Color(0xFFFFC300),
+        cyan = Color(0xFF10B981),
+        wheelColors = listOf(
+            Color(0xFF10B981),
+            Color(0xFFFF4D8D),
+            Color(0xFF080808),
+            Color(0xFFFFC300),
+            Color(0xFF111111),
+            Color(0xFF34D399)
+        )
+    )
+}
+
+// Accent Color Themes (preserved for backward compatibility & fine-grain accents)
 enum class AccentColorTheme(
     val id: String,
     val displayName: String,
@@ -37,9 +220,9 @@ enum class AccentColorTheme(
 ) {
     ELECTRIC_BLUE("blue", "Electric Blue", Color(0xFF0070F3), Color(0xFF00D2FF), Color(0x660070F3)),
     PURPLE("purple", "Neon Purple", Color(0xFF9D4EDD), Color(0xFF7928CA), Color(0x669D4EDD)),
-    CYAN("cyan", "Cyan Neon", Color(0xFF00E5FF), Color(0xFF00B0FF), Color(0x6600E5FF)),
-    PINK("pink", "Sunset Pink", Color(0xFFFF2A85), Color(0xFFFF007A), Color(0x66FF2A85)),
-    GOLD("gold", "Liquid Gold", Color(0xFFFFB800), Color(0xFFFF9100), Color(0x66FFB800)),
+    CYAN("cyan", "Cyan Neon", Color(0xFF00DDE5), Color(0xFF00B0FF), Color(0x6600DDE5)),
+    PINK("pink", "Vox Pink", Color(0xFFF00078), Color(0xFFFF2A85), Color(0x66F00078)),
+    GOLD("gold", "Vox Yellow", Color(0xFFFFD900), Color(0xFFFFB800), Color(0x66FFD900)),
     LIME("lime", "Neon Lime", Color(0xFF84CC16), Color(0xFF65A30D), Color(0x6684CC16)),
     MINT("mint", "Aqua Mint", Color(0xFF14B8A6), Color(0xFF0D9488), Color(0x6614B8A6)),
     MAGENTA("magenta", "Hyper Magenta", Color(0xFFE11D48), Color(0xFFBE123C), Color(0x66E11D48)),
@@ -55,7 +238,7 @@ enum class AccentColorTheme(
     ORANGE("orange", "Solar Orange", Color(0xFFF97316), Color(0xFFEA580C), Color(0x66F97316)),
     ICE("ice", "Glacial Ice", Color(0xFF38BDF8), Color(0xFF0284C7), Color(0x6638BDF8)),
     WHITE("white", "Frost White", Color(0xFFF8FAFC), Color(0xFF94A3B8), Color(0x66FFFFFF)),
-    CUSTOM("custom", "Custom Hex", Color(0xFF38BDF8), Color(0xFF0284C7), Color(0x6638BDF8))
+    CUSTOM("custom", "Custom Hex", Color(0xFFF00078), Color(0xFF00DDE5), Color(0x66F00078))
 }
 
 // Background Theme Modes

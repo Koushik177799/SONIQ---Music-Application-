@@ -32,10 +32,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.FormatAlignLeft
+import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.FormatAlignCenter
+import androidx.compose.material.icons.filled.FormatAlignLeft
 import androidx.compose.material.icons.filled.FormatAlignRight
-import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Search
@@ -56,7 +56,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -66,7 +65,6 @@ import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -76,13 +74,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -92,6 +87,7 @@ import com.example.data.model.LyricsCustomizationSettings
 import com.example.data.model.LyricsFontWeight
 import com.example.data.model.LyricsHighlightColor
 import com.example.data.model.LyricsLine
+import com.example.ui.theme.neoBrutal
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -107,65 +103,122 @@ fun SyncedLyricsView(
     currentOffsetMs: Long = 0L,
     onSaveOffset: ((Long) -> Unit)? = null,
     lyricsSettings: LyricsCustomizationSettings = LyricsCustomizationSettings(),
-    onUpdateLyricsSettings: (((LyricsCustomizationSettings) -> LyricsCustomizationSettings) -> Unit)? = null
+    onUpdateLyricsSettings: (((LyricsCustomizationSettings) -> LyricsCustomizationSettings) -> Unit)? = null,
+    onImportLyrics: ((String) -> Unit)? = null,
+    showToolbar: Boolean = true
 ) {
+    val neo = MaterialTheme.neoBrutal
     val clipboardManager = LocalClipboardManager.current
     var isCopied by remember { mutableStateOf(false) }
 
-    // Dialog & Sheet States
     var showOffsetSheet by remember { mutableStateOf(false) }
     var showFontSheet by remember { mutableStateOf(false) }
+    var showImportDialog by remember { mutableStateOf(false) }
+    var manualLyricsDraft by remember { mutableStateOf("") }
     var isSearchActive by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
 
-    // Local adjustable offset for real-time preview
     var localOffsetMs by remember(currentOffsetMs) { mutableLongStateOf(currentOffsetMs) }
-
-    // Effective position taking real-time offset into account
     val effectivePositionMs = (currentPositionMs + localOffsetMs).coerceAtLeast(0L)
+
+    // Use selected highlight color, defaulting Vox Pink to active theme pink
+    val highlightColor = if (lyricsSettings.highlightColor == LyricsHighlightColor.HOT_PINK) {
+        neo.pink
+    } else if (lyricsSettings.highlightColor == LyricsHighlightColor.VOX_YELLOW) {
+        neo.yellow
+    } else {
+        Color(lyricsSettings.highlightColor.colorHex)
+    }
 
     if (lyrics.isEmpty()) {
         Box(
-            modifier = modifier.fillMaxSize(),
+            modifier = modifier
+                .fillMaxSize()
+                .padding(horizontal = 24.dp),
             contentAlignment = Alignment.Center
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(
-                    imageVector = Icons.Default.MusicNote,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),
-                    modifier = Modifier.size(52.dp)
-                )
-                Spacer(modifier = Modifier.height(14.dp))
-                Text(
-                    text = "Instrumental or lyrics unavailable",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = Color.White.copy(alpha = 0.85f)
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = "Enjoy the ultra-pure studio acoustic stream",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFF94A3B8)
-                )
+            NeoBrutalCard(
+                modifier = Modifier.fillMaxWidth(),
+                cornerRadius = 20.dp
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(neo.yellow)
+                            .border(2.dp, neo.border, RoundedCornerShape(14.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.MusicNote,
+                            contentDescription = null,
+                            tint = neo.onYellow,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Text(
+                        text = "No Embedded Lyrics Found",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                        color = neo.textPrimary,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "This local audio track has no embedded or .lrc lyrics yet.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = neo.textSecondary,
+                        textAlign = TextAlign.Center
+                    )
+                    if (onImportLyrics != null) {
+                        Spacer(modifier = Modifier.height(16.dp))
+                        NeoBrutalPillBadge(
+                            text = "Paste / Add Lyrics",
+                            backgroundColor = neo.pink,
+                            textColor = neo.onPink,
+                            fontSize = 14,
+                            onClick = { showImportDialog = true },
+                            modifier = Modifier.testTag("lyrics_import_btn")
+                        )
+                    }
+                }
             }
+        }
+
+        if (showImportDialog && onImportLyrics != null) {
+            ManualLyricsImportDialog(
+                trackTitle = trackTitle,
+                draft = manualLyricsDraft,
+                onDraftChange = { manualLyricsDraft = it },
+                onSave = {
+                    if (manualLyricsDraft.isNotBlank()) {
+                        onImportLyrics(manualLyricsDraft)
+                        manualLyricsDraft = ""
+                        showImportDialog = false
+                    }
+                },
+                onDismiss = { showImportDialog = false }
+            )
         }
         return
     }
 
-    // Determine current active lyric line index with offset
     val activeIndex = lyrics.indexOfLast { it.timestampMs <= effectivePositionMs }.coerceAtLeast(0)
     val listState = rememberLazyListState()
 
-    // Smooth auto-scroll keeping current lyric centered
     LaunchedEffect(activeIndex) {
         if (activeIndex in lyrics.indices) {
-            val targetScroll = (activeIndex - 2).coerceAtLeast(0)
+            val targetScroll = (activeIndex - 3).coerceAtLeast(0)
             listState.animateScrollToItem(targetScroll)
         }
     }
 
-    // Map font weights
     val composeFontWeight = when (lyricsSettings.fontWeight) {
         LyricsFontWeight.EXTRA_LIGHT -> FontWeight.ExtraLight
         LyricsFontWeight.LIGHT -> FontWeight.Light
@@ -182,9 +235,6 @@ fun SyncedLyricsView(
         LyricsAlignment.RIGHT -> TextAlign.End
     }
 
-    val highlightColor = Color(lyricsSettings.highlightColor.colorHex)
-
-    // Filtered lyrics for search
     val filteredIndices = remember(searchQuery, lyrics) {
         if (searchQuery.isBlank()) emptySet<Int>()
         else lyrics.mapIndexedNotNull { index, line ->
@@ -199,164 +249,161 @@ fun SyncedLyricsView(
             .fillMaxSize()
             .testTag("synced_lyrics_view")
     ) {
-        // Top Glass Status & Quick Controls Bar
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // Live Status Indicator & Offset Badge
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(highlightColor)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = "APPLE MUSIC LYRICS",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = 1.2.sp,
-                        color = highlightColor
-                    )
-                )
-
-                if (localOffsetMs != 0L) {
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(highlightColor.copy(alpha = 0.2f))
-                            .padding(horizontal = 5.dp, vertical = 1.dp)
-                    ) {
-                        Text(
-                            text = "${if (localOffsetMs > 0) "+" else ""}${localOffsetMs}ms",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = highlightColor
+        if (showToolbar) {
+            // Compact Neo-Brutalist Tools Strip
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (localOffsetMs != 0L) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(neo.yellow)
+                                .border(1.5.dp, neo.border, RoundedCornerShape(8.dp))
+                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = "${if (localOffsetMs > 0) "+" else ""}${localOffsetMs}ms",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = neo.onYellow
                             )
+                        }
+                    }
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    IconButton(
+                        onClick = { isSearchActive = !isSearchActive },
+                        modifier = Modifier.size(40.dp).testTag("lyrics_search_btn")
+                    ) {
+                        Icon(
+                            imageVector = if (isSearchActive) Icons.Default.Close else Icons.Default.Search,
+                            contentDescription = "Search Lyrics",
+                            tint = if (isSearchActive) highlightColor else neo.textPrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
+                    IconButton(
+                        onClick = {
+                            onUpdateLyricsSettings?.invoke { it.copy(showTranslation = !it.showTranslation) }
+                        },
+                        modifier = Modifier.size(40.dp).testTag("lyrics_translate_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Translate,
+                            contentDescription = "Toggle Translation",
+                            tint = if (lyricsSettings.showTranslation) highlightColor else neo.textPrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
+                    IconButton(
+                        onClick = { showOffsetSheet = true },
+                        modifier = Modifier.size(40.dp).testTag("lyrics_offset_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Tune,
+                            contentDescription = "Adjust Lyrics Sync Offset",
+                            tint = if (localOffsetMs != 0L) highlightColor else neo.textPrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
+                    IconButton(
+                        onClick = { showFontSheet = true },
+                        modifier = Modifier.size(40.dp).testTag("lyrics_font_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Settings,
+                            contentDescription = "Customize Lyrics Typography",
+                            tint = neo.textPrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
+                    if (onImportLyrics != null) {
+                        IconButton(
+                            onClick = { showImportDialog = true },
+                            modifier = Modifier.size(40.dp).testTag("lyrics_edit_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.EditNote,
+                                contentDescription = "Edit or Import Lyrics",
+                                tint = neo.textPrimary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+
+                    IconButton(
+                        onClick = {
+                            val fullLyricsText = lyrics.joinToString("\n") { it.text }
+                            clipboardManager.setText(AnnotatedString(fullLyricsText))
+                            isCopied = true
+                        },
+                        modifier = Modifier.size(40.dp).testTag("lyrics_copy_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ContentCopy,
+                            contentDescription = "Copy Lyrics",
+                            tint = if (isCopied) highlightColor else neo.textPrimary,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
             }
-
-            // Quick Tool Action Icons
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                // In-Lyrics Search Toggle
-                IconButton(
-                    onClick = { isSearchActive = !isSearchActive },
-                    modifier = Modifier.size(34.dp).testTag("lyrics_search_btn")
-                ) {
-                    Icon(
-                        imageVector = if (isSearchActive) Icons.Default.Close else Icons.Default.Search,
-                        contentDescription = "Search Lyrics",
-                        tint = if (isSearchActive) highlightColor else Color(0xFFCBD5E1),
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-
-                // Translation Toggle
-                IconButton(
-                    onClick = {
-                        onUpdateLyricsSettings?.invoke { it.copy(showTranslation = !it.showTranslation) }
-                    },
-                    modifier = Modifier.size(34.dp).testTag("lyrics_translate_btn")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Translate,
-                        contentDescription = "Translate Lyrics",
-                        tint = if (lyricsSettings.showTranslation) highlightColor else Color(0xFFCBD5E1),
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-
-                // Dedicated Offset Adjuster
-                IconButton(
-                    onClick = { showOffsetSheet = true },
-                    modifier = Modifier.size(34.dp).testTag("lyrics_offset_btn")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Tune,
-                        contentDescription = "Adjust Lyrics Sync Offset",
-                        tint = if (localOffsetMs != 0L) highlightColor else Color(0xFFCBD5E1),
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-
-                // Font Customization Sheet
-                IconButton(
-                    onClick = { showFontSheet = true },
-                    modifier = Modifier.size(34.dp).testTag("lyrics_font_btn")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Settings,
-                        contentDescription = "Customize Lyrics Typography",
-                        tint = Color(0xFFCBD5E1),
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-
-                // Copy Full Lyrics
-                IconButton(
-                    onClick = {
-                        val fullLyricsText = lyrics.joinToString("\n") { it.text }
-                        clipboardManager.setText(AnnotatedString(fullLyricsText))
-                        isCopied = true
-                    },
-                    modifier = Modifier.size(34.dp).testTag("lyrics_copy_btn")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.ContentCopy,
-                        contentDescription = "Copy Lyrics",
-                        tint = if (isCopied) highlightColor else Color(0xFFCBD5E1),
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-            }
         }
 
-        // Search Bar (if activated)
         AnimatedVisibility(visible = isSearchActive) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 4.dp)
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
             ) {
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
-                    placeholder = { Text("Find line or lyric in song...", fontSize = 12.sp, color = Color(0xFF94A3B8)) },
+                    placeholder = { Text("Search lyric line...", fontSize = 13.sp, color = neo.textSecondary) },
                     trailingIcon = {
                         if (searchQuery.isNotEmpty()) {
                             IconButton(onClick = { searchQuery = "" }) {
-                                Icon(Icons.Default.Close, contentDescription = "Clear", tint = Color.White, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Default.Close, contentDescription = "Clear", tint = neo.textPrimary, modifier = Modifier.size(18.dp))
                             }
                         }
                     },
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
-                        focusedBorderColor = highlightColor,
-                        unfocusedBorderColor = Color.White.copy(alpha = 0.2f),
+                        focusedTextColor = neo.textPrimary,
+                        unfocusedTextColor = neo.textPrimary,
+                        focusedContainerColor = neo.card,
+                        unfocusedContainerColor = neo.card,
+                        focusedBorderColor = neo.border,
+                        unfocusedBorderColor = neo.border,
                         cursorColor = highlightColor
                     ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp)
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
         }
 
-        // Lyrics List
+        // Scrollable Lyrics List matching Reference #3:
+        // Clean centered lines, crisp ink for inactive, enlarged bold Pink for active singing line.
         LazyColumn(
             state = listState,
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 20.dp),
+            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 20.dp),
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
@@ -373,186 +420,115 @@ fun SyncedLyricsView(
                     label = "lyric_scale"
                 )
 
-                // Current Singing Lyrics:
-                // - Bright glowing blue highlight
-                // - Subtle blue light effect around current lyrics
-                // - Inactive lyrics: blue-tinted, unfocused text with subtle blur and reduced opacity
-                // - Upcoming lyrics: white or light grey
                 val textColor by animateColorAsState(
                     targetValue = when {
                         isActive -> highlightColor
-                        isPast -> Color(0xFF64748B).copy(alpha = 0.35f) // Blue-tinted inactive with reduced opacity
-                        else -> Color(0xFFE2E8F0).copy(alpha = 0.70f) // Upcoming light grey
+                        isPast -> neo.textPrimary.copy(alpha = 0.78f)
+                        else -> neo.textPrimary.copy(alpha = 0.92f)
                     },
                     label = "lyric_color"
                 )
 
-                val formattedTime = remember(line.timestampMs) {
-                    val sec = (line.timestampMs / 1000) % 60
-                    val min = (line.timestampMs / 1000) / 60
-                    String.format(Locale.getDefault(), "%d:%02d", min, sec)
-                }
+                val blurDp = if (!isActive && isPast && lyricsSettings.inactiveBlurDp > 0f) {
+                    lyricsSettings.inactiveBlurDp.dp
+                } else 0.dp
 
-                // Inactive lines get subtle blur
-                val blurDp = if (!isActive && isPast) lyricsSettings.inactiveBlurDp.dp else 0.dp
-
-                Box(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = (lyricsSettings.lineSpacingFactor * 3.5f).dp)
+                        .padding(vertical = (lyricsSettings.lineSpacingFactor * 5.5f).dp)
                         .scale(scale)
-                        .clip(RoundedCornerShape(18.dp))
+                        .clip(RoundedCornerShape(12.dp))
                         .then(
-                            if (isActive) {
+                            if (isMatchingSearch) {
                                 Modifier
-                                    .shadow(
-                                        elevation = (16 * lyricsSettings.glowIntensity).dp,
-                                        shape = RoundedCornerShape(18.dp),
-                                        spotColor = highlightColor.copy(alpha = 0.55f * lyricsSettings.glowIntensity),
-                                        ambientColor = highlightColor.copy(alpha = 0.25f)
-                                    )
-                                    .background(
-                                        Brush.horizontalGradient(
-                                            listOf(
-                                                highlightColor.copy(alpha = 0.22f * lyricsSettings.glowIntensity),
-                                                Color(0xFF0F172A).copy(alpha = 0.75f)
-                                            )
-                                        )
-                                    )
-                                    .border(
-                                        1.2.dp,
-                                        Brush.horizontalGradient(
-                                            listOf(
-                                                highlightColor.copy(alpha = 0.85f),
-                                                Color.White.copy(alpha = 0.35f)
-                                            )
-                                        ),
-                                        RoundedCornerShape(18.dp)
-                                    )
-                            } else if (isMatchingSearch) {
-                                Modifier
-                                    .background(Color(0xFFF59E0B).copy(alpha = 0.20f), RoundedCornerShape(18.dp))
-                                    .border(1.dp, Color(0xFFF59E0B).copy(alpha = 0.5f), RoundedCornerShape(18.dp))
-                            } else {
-                                Modifier
-                            }
+                                    .background(neo.yellow.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                                    .border(1.5.dp, neo.border, RoundedCornerShape(12.dp))
+                            } else Modifier
                         )
                         .clickable(
-                            indication = ripple(color = highlightColor.copy(alpha = 0.3f)),
+                            indication = ripple(color = highlightColor.copy(alpha = 0.25f)),
                             interactionSource = remember { MutableInteractionSource() },
                             onClick = { onSeekToTimestamp(line.timestampMs) }
                         )
-                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                        .then(if (blurDp > 0.dp) Modifier.blur(blurDp) else Modifier)
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    horizontalAlignment = when (lyricsSettings.alignment) {
+                        LyricsAlignment.LEFT -> Alignment.Start
+                        LyricsAlignment.CENTER -> Alignment.CenterHorizontally
+                        LyricsAlignment.RIGHT -> Alignment.End
+                    }
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .then(if (blurDp > 0.dp) Modifier.blur(blurDp) else Modifier)
-                    ) {
+                    val words = line.words
+                    if (isActive && lyricsSettings.isWordByWordKaraokeEnabled && !words.isNullOrEmpty()) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
+                            horizontalArrangement = when (lyricsSettings.alignment) {
+                                LyricsAlignment.LEFT -> Arrangement.Start
+                                LyricsAlignment.CENTER -> Arrangement.Center
+                                LyricsAlignment.RIGHT -> Arrangement.End
+                            }
                         ) {
-                            if (isActive) {
-                                Icon(
-                                    imageVector = Icons.Default.GraphicEq,
-                                    contentDescription = "Currently Singing",
-                                    tint = highlightColor,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                            }
-
-                            // Karaoke-style word-by-word or full line display
-                            val words = line.words
-                            if (isActive && lyricsSettings.isWordByWordKaraokeEnabled && !words.isNullOrEmpty()) {
-                                // Real-time karaoke word rendering
-                                Row(
-                                    modifier = Modifier.weight(1f),
-                                    horizontalArrangement = when (lyricsSettings.alignment) {
-                                        LyricsAlignment.LEFT -> Arrangement.Start
-                                        LyricsAlignment.CENTER -> Arrangement.Center
-                                        LyricsAlignment.RIGHT -> Arrangement.End
-                                    }
-                                ) {
-                                    words.forEach { word ->
-                                        val wordStart = line.timestampMs + word.startOffsetMs
-                                        val wordEnd = wordStart + word.durationMs
-                                        val isWordActive = effectivePositionMs in wordStart..wordEnd
-                                        val isWordPast = effectivePositionMs > wordEnd
-                                        val wordColor = when {
-                                            isWordActive -> Color.White
-                                            isWordPast -> highlightColor
-                                            else -> highlightColor.copy(alpha = 0.50f)
-                                        }
-
-                                        Text(
-                                            text = "${word.word} ",
-                                            style = MaterialTheme.typography.titleMedium.copy(
-                                                fontSize = lyricsSettings.fontSizeSp.sp,
-                                                fontWeight = composeFontWeight,
-                                                letterSpacing = lyricsSettings.letterSpacingSp.sp,
-                                                lineHeight = (lyricsSettings.fontSizeSp * 1.35f).sp
-                                            ),
-                                            color = wordColor
-                                        )
-                                    }
+                            words.forEach { word ->
+                                val wordStart = line.timestampMs + word.startOffsetMs
+                                val wordEnd = wordStart + word.durationMs
+                                val isWordActive = effectivePositionMs in wordStart..wordEnd
+                                val isWordPast = effectivePositionMs > wordEnd
+                                val wordColor = when {
+                                    isWordActive || isWordPast -> highlightColor
+                                    else -> neo.textPrimary.copy(alpha = 0.45f)
                                 }
-                            } else {
                                 Text(
-                                    text = line.text,
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontSize = if (isActive) (lyricsSettings.fontSizeSp * 1.05f).sp else (lyricsSettings.fontSizeSp * 0.88f).sp,
-                                        fontWeight = if (isActive) FontWeight.ExtraBold else composeFontWeight,
+                                    text = "${word.word} ",
+                                    style = MaterialTheme.typography.titleLarge.copy(
+                                        fontSize = (lyricsSettings.fontSizeSp * 1.05f).sp,
+                                        fontWeight = FontWeight.ExtraBold,
                                         letterSpacing = lyricsSettings.letterSpacingSp.sp,
-                                        lineHeight = if (isActive) (lyricsSettings.fontSizeSp * 1.38f).sp else (lyricsSettings.fontSizeSp * 1.25f).sp
+                                        lineHeight = (lyricsSettings.fontSizeSp * 1.32f).sp
                                     ),
-                                    color = textColor,
-                                    textAlign = composeTextAlign,
-                                    modifier = Modifier.weight(1f)
+                                    color = wordColor
                                 )
                             }
-
-                            Spacer(modifier = Modifier.width(8.dp))
-
-                            Text(
-                                text = formattedTime,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 10.sp,
-                                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal
-                                ),
-                                color = if (isActive) highlightColor else Color(0xFF64748B).copy(alpha = 0.5f)
-                            )
                         }
+                    } else {
+                        Text(
+                            text = line.text,
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontSize = if (isActive) (lyricsSettings.fontSizeSp * 1.08f).sp else (lyricsSettings.fontSizeSp * 0.82f).sp,
+                                fontWeight = if (isActive) FontWeight.ExtraBold else composeFontWeight,
+                                letterSpacing = lyricsSettings.letterSpacingSp.sp,
+                                lineHeight = if (isActive) (lyricsSettings.fontSizeSp * 1.34f).sp else (lyricsSettings.fontSizeSp * 1.2f).sp
+                            ),
+                            color = textColor,
+                            textAlign = composeTextAlign,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
 
-                        // Translated Lyrics Line (if enabled & available)
-                        if (lyricsSettings.showTranslation && !line.translation.isNullOrBlank()) {
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = line.translation,
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontSize = (lyricsSettings.fontSizeSp * 0.65f).sp,
-                                    fontWeight = FontWeight.Medium,
-                                    lineHeight = (lyricsSettings.fontSizeSp * 0.95f).sp
-                                ),
-                                color = if (isActive) Color(0xFF94A3B8) else Color(0xFF64748B).copy(alpha = 0.5f),
-                                textAlign = composeTextAlign,
-                                modifier = Modifier.fillMaxWidth().padding(start = if (isActive) 26.dp else 0.dp)
-                            )
-                        }
+                    if (lyricsSettings.showTranslation && !line.translation.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = line.translation,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontSize = (lyricsSettings.fontSizeSp * 0.65f).sp,
+                                fontWeight = FontWeight.SemiBold,
+                                lineHeight = (lyricsSettings.fontSizeSp * 0.92f).sp
+                            ),
+                            color = neo.textSecondary,
+                            textAlign = composeTextAlign,
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
                 }
             }
         }
     }
 
-    // ━━━━━━━━━━━━━━━━━━━━━━━━
     // Dedicated Lyrics Offset Bottom Sheet
-    // ━━━━━━━━━━━━━━━━━━━━━━━━
     if (showOffsetSheet) {
         ModalBottomSheet(
             onDismissRequest = { showOffsetSheet = false },
-            containerColor = MaterialTheme.colorScheme.surface,
+            containerColor = neo.card,
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ) {
             Column(
@@ -566,20 +542,19 @@ fun SyncedLyricsView(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "Lyrics Sync Offset",
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onSurface
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+                            color = neo.textPrimary
                         )
                         Text(
                             text = "Calibrate lyric timing for '$trackTitle'",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = neo.textSecondary
                         )
                     }
 
-                    // Reset button
                     TextButton(
                         onClick = {
                             localOffsetMs = 0L
@@ -592,70 +567,56 @@ fun SyncedLyricsView(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
-                // Big Real-Time Offset Display
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
-                        .border(1.dp, highlightColor.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
-                        .padding(vertical = 16.dp),
-                    contentAlignment = Alignment.Center
+                NeoBrutalCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    backgroundColor = neo.yellow.copy(alpha = 0.25f),
+                    cornerRadius = 16.dp
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 14.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
                         Text(
                             text = "${if (localOffsetMs > 0) "+" else ""}${localOffsetMs} ms",
                             style = MaterialTheme.typography.headlineLarge.copy(
                                 fontWeight = FontWeight.Black,
-                                fontSize = 34.sp
+                                fontSize = 32.sp
                             ),
                             color = highlightColor
                         )
                         Text(
-                            text = if (localOffsetMs < 0) "Lyrics show earlier" else if (localOffsetMs > 0) "Lyrics show later" else "Default studio timing",
+                            text = if (localOffsetMs < 0) "Lyrics show earlier" else if (localOffsetMs > 0) "Lyrics show later" else "Default timing",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = neo.textSecondary
                         )
                     }
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Fine Adjustment Slider (-5000ms to +5000ms)
                 Text(
                     text = "Fine Tuning",
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = neo.textSecondary
                 )
                 Slider(
                     value = localOffsetMs.toFloat(),
-                    onValueChange = {
-                        localOffsetMs = it.toLong()
-                    },
-                    onValueChangeFinished = {
-                        onSaveOffset?.invoke(localOffsetMs)
-                    },
+                    onValueChange = { localOffsetMs = it.toLong() },
+                    onValueChangeFinished = { onSaveOffset?.invoke(localOffsetMs) },
                     valueRange = -5000f..5000f,
                     colors = SliderDefaults.colors(
-                        thumbColor = MaterialTheme.colorScheme.primary,
+                        thumbColor = highlightColor,
                         activeTrackColor = highlightColor,
-                        inactiveTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.15f)
+                        inactiveTrackColor = neo.border.copy(alpha = 0.2f)
                     ),
                     modifier = Modifier.fillMaxWidth().testTag("lyrics_offset_slider")
                 )
 
                 Spacer(modifier = Modifier.height(10.dp))
-
-                // Quick Offset Stepper Buttons:
-                // -5000, -3000, -1000, -500, 0, +500, +1000, +3000, +5000
-                Text(
-                    text = "Quick Presets",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.height(8.dp))
 
                 val quickOffsets = listOf(-5000L, -3000L, -1000L, -500L, 0L, 500L, 1000L, 3000L, 5000L)
                 Row(
@@ -666,59 +627,43 @@ fun SyncedLyricsView(
                 ) {
                     quickOffsets.forEach { ms ->
                         val isSelected = localOffsetMs == ms
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(if (isSelected) highlightColor else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
-                                .border(
-                                    0.8.dp,
-                                    if (isSelected) highlightColor else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.15f),
-                                    RoundedCornerShape(12.dp)
-                                )
-                                .clickable {
-                                    localOffsetMs = ms
-                                    onSaveOffset?.invoke(ms)
-                                }
-                                .padding(horizontal = 12.dp, vertical = 8.dp)
-                        ) {
-                            Text(
-                                text = if (ms > 0) "+${ms}ms" else "${ms}ms",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 11.sp
-                                ),
-                                color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-                            )
-                        }
+                        NeoBrutalFilterChip(
+                            label = if (ms > 0) "+${ms}ms" else "${ms}ms",
+                            isSelected = isSelected,
+                            selectedBackgroundColor = highlightColor,
+                            selectedTextColor = neo.onPink,
+                            onClick = {
+                                localOffsetMs = ms
+                                onSaveOffset?.invoke(ms)
+                            }
+                        )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(20.dp))
 
-                Button(
+                NeoBrutalPillBadge(
+                    text = "Apply & Save Offset",
+                    backgroundColor = neo.yellow,
+                    textColor = neo.onYellow,
+                    fontSize = 15,
                     onClick = {
                         onSaveOffset?.invoke(localOffsetMs)
                         showOffsetSheet = false
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = highlightColor),
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth().height(48.dp)
-                ) {
-                    Text("Apply & Save Offset", color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.Bold)
-                }
+                    modifier = Modifier.fillMaxWidth()
+                )
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(18.dp))
             }
         }
     }
 
-    // ━━━━━━━━━━━━━━━━━━━━━━━━
     // Lyrics Font & Styling Customization Sheet
-    // ━━━━━━━━━━━━━━━━━━━━━━━━
     if (showFontSheet) {
         ModalBottomSheet(
             onDismissRequest = { showFontSheet = false },
-            containerColor = MaterialTheme.colorScheme.surface,
+            containerColor = neo.card,
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ) {
             Column(
@@ -729,63 +674,55 @@ fun SyncedLyricsView(
                     .testTag("lyrics_font_sheet")
             ) {
                 Text(
-                    text = "Lyrics Typography & Polish",
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface
+                    text = "Lyrics Typography",
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+                    color = neo.textPrimary
                 )
                 Text(
-                    text = "Personalize weights, alignment, glow and blur",
+                    text = "Personalize weights, alignment, highlight color and size",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = neo.textSecondary
                 )
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
-                // Live Preview Card
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .shadow(12.dp, RoundedCornerShape(18.dp), spotColor = highlightColor.copy(alpha = 0.5f))
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(
-                                    highlightColor.copy(alpha = 0.25f * lyricsSettings.glowIntensity),
-                                    MaterialTheme.colorScheme.surfaceVariant
-                                )
-                            )
-                        )
-                        .border(1.dp, highlightColor, RoundedCornerShape(18.dp))
-                        .padding(16.dp),
-                    contentAlignment = Alignment.Center
+                NeoBrutalCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    backgroundColor = neo.background,
+                    cornerRadius = 16.dp
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
                         Text(
-                            text = "Live Singing Lyrics Preview",
+                            text = "Never a frown with golden brown",
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontSize = lyricsSettings.fontSizeSp.sp,
-                                fontWeight = composeFontWeight,
+                                fontWeight = FontWeight.ExtraBold,
                                 letterSpacing = lyricsSettings.letterSpacingSp.sp
                             ),
                             color = highlightColor,
                             textAlign = composeTextAlign
                         )
-                        Spacer(modifier = Modifier.height(4.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "Past unfocused lyric with blur effect",
+                            text = "Through the ages she's heading west",
                             style = MaterialTheme.typography.bodySmall.copy(
-                                fontSize = (lyricsSettings.fontSizeSp * 0.75f).sp
+                                fontSize = (lyricsSettings.fontSizeSp * 0.78f).sp,
+                                fontWeight = composeFontWeight
                             ),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                            color = neo.textPrimary.copy(alpha = 0.85f),
                             modifier = Modifier.blur(lyricsSettings.inactiveBlurDp.dp)
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(18.dp))
+                Spacer(modifier = Modifier.height(16.dp))
 
-                // Font Weight Selector
-                Text("Font Weight", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
+                Text("Font Weight", fontWeight = FontWeight.Bold, color = neo.textPrimary, fontSize = 13.sp)
                 Spacer(modifier = Modifier.height(8.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -795,15 +732,13 @@ fun SyncedLyricsView(
                         val isSelected = lyricsSettings.fontWeight == weight
                         FilterChip(
                             selected = isSelected,
-                            onClick = {
-                                onUpdateLyricsSettings?.invoke { it.copy(fontWeight = weight) }
-                            },
-                            label = { Text(weight.displayName) },
+                            onClick = { onUpdateLyricsSettings?.invoke { it.copy(fontWeight = weight) } },
+                            label = { Text(weight.displayName, fontWeight = FontWeight.Bold) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = highlightColor,
-                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-                                containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
-                                labelColor = MaterialTheme.colorScheme.onSurface
+                                selectedLabelColor = Color.White,
+                                containerColor = neo.background,
+                                labelColor = neo.textPrimary
                             )
                         )
                     }
@@ -811,8 +746,7 @@ fun SyncedLyricsView(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Highlight Color Palette
-                Text("Highlight Accent Color", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
+                Text("Highlight Accent Color", fontWeight = FontWeight.Bold, color = neo.textPrimary, fontSize = 13.sp)
                 Spacer(modifier = Modifier.height(8.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -827,8 +761,8 @@ fun SyncedLyricsView(
                                 .clip(CircleShape)
                                 .background(optColor)
                                 .border(
-                                    width = if (isSelected) 3.dp else 1.dp,
-                                    color = if (isSelected) MaterialTheme.colorScheme.onSurface else Color.Transparent,
+                                    width = if (isSelected) 3.dp else 1.5.dp,
+                                    color = neo.border,
                                     shape = CircleShape
                                 )
                                 .clickable {
@@ -840,62 +774,37 @@ fun SyncedLyricsView(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Font Size Slider (18 to 34 sp)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Font Size", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
+                    Text("Font Size", fontWeight = FontWeight.Bold, color = neo.textPrimary, fontSize = 13.sp)
                     Text("${lyricsSettings.fontSizeSp.toInt()} sp", color = highlightColor, fontWeight = FontWeight.Bold)
                 }
                 Slider(
                     value = lyricsSettings.fontSizeSp,
-                    onValueChange = { size ->
-                        onUpdateLyricsSettings?.invoke { it.copy(fontSizeSp = size) }
-                    },
+                    onValueChange = { size -> onUpdateLyricsSettings?.invoke { it.copy(fontSizeSp = size) } },
                     valueRange = 16f..34f,
                     colors = SliderDefaults.colors(
-                        thumbColor = MaterialTheme.colorScheme.primary,
+                        thumbColor = highlightColor,
                         activeTrackColor = highlightColor,
-                        inactiveTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.15f)
+                        inactiveTrackColor = neo.border.copy(alpha = 0.2f)
                     )
                 )
 
-                // Active Glow Intensity (0 to 1.0f)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Active Lyric Glow Intensity", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
-                    Text("${(lyricsSettings.glowIntensity * 100).toInt()}%", color = highlightColor, fontWeight = FontWeight.Bold)
-                }
-                Slider(
-                    value = lyricsSettings.glowIntensity,
-                    onValueChange = { glow ->
-                        onUpdateLyricsSettings?.invoke { it.copy(glowIntensity = glow) }
-                    },
-                    valueRange = 0.1f..1.0f,
-                    colors = SliderDefaults.colors(
-                        thumbColor = MaterialTheme.colorScheme.primary,
-                        activeTrackColor = highlightColor,
-                        inactiveTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.15f)
-                    )
-                )
-
-                // Inactive Blur Intensity (0 to 4.0 dp)
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Inactive Lyric Blur", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
+                    Text("Inactive Lyric Blur", fontWeight = FontWeight.Bold, color = neo.textPrimary, fontSize = 13.sp)
                     Text(String.format(Locale.getDefault(), "%.1f dp", lyricsSettings.inactiveBlurDp), color = highlightColor, fontWeight = FontWeight.Bold)
                 }
                 Slider(
                     value = lyricsSettings.inactiveBlurDp,
-                    onValueChange = { blurVal ->
-                        onUpdateLyricsSettings?.invoke { it.copy(inactiveBlurDp = blurVal) }
-                    },
+                    onValueChange = { blurVal -> onUpdateLyricsSettings?.invoke { it.copy(inactiveBlurDp = blurVal) } },
                     valueRange = 0f..4.0f,
                     colors = SliderDefaults.colors(
-                        thumbColor = MaterialTheme.colorScheme.primary,
+                        thumbColor = highlightColor,
                         activeTrackColor = highlightColor,
-                        inactiveTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.15f)
+                        inactiveTrackColor = neo.border.copy(alpha = 0.2f)
                     )
                 )
 
-                // Lyrics Alignment
-                Text("Text Alignment", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
+                Text("Text Alignment", fontWeight = FontWeight.Bold, color = neo.textPrimary, fontSize = 13.sp)
                 Spacer(modifier = Modifier.height(8.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -907,21 +816,33 @@ fun SyncedLyricsView(
                         Triple(LyricsAlignment.RIGHT, Icons.Default.FormatAlignRight, "Right")
                     ).forEach { (align, icon, label) ->
                         val isSelected = lyricsSettings.alignment == align
-                        Box(
+                        NeoBrutalCard(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(40.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(if (isSelected) highlightColor else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
-                                .clickable {
-                                    onUpdateLyricsSettings?.invoke { it.copy(alignment = align) }
-                                },
-                            contentAlignment = Alignment.Center
+                                .height(42.dp),
+                            backgroundColor = if (isSelected) highlightColor else neo.background,
+                            cornerRadius = 12.dp,
+                            shadowOffsetX = 2.dp,
+                            shadowOffsetY = 3.dp,
+                            onClick = { onUpdateLyricsSettings?.invoke { it.copy(alignment = align) } }
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(icon, contentDescription = null, tint = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(16.dp))
+                            Row(
+                                modifier = Modifier.align(Alignment.Center),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    icon,
+                                    contentDescription = label,
+                                    tint = if (isSelected) Color.White else neo.textPrimary,
+                                    modifier = Modifier.size(16.dp)
+                                )
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text(label, color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                Text(
+                                    label,
+                                    color = if (isSelected) Color.White else neo.textPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp
+                                )
                             }
                         }
                     }
@@ -929,15 +850,14 @@ fun SyncedLyricsView(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Word-by-Word Karaoke Toggle
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Word-by-Word Karaoke", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
-                        Text("Progressive highlight of individual singing words", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Word-by-Word Karaoke", fontWeight = FontWeight.Bold, color = neo.textPrimary, fontSize = 13.sp)
+                        Text("Highlight individual singing words when timed LRC tags exist", fontSize = 11.sp, color = neo.textSecondary)
                     }
                     Switch(
                         checked = lyricsSettings.isWordByWordKaraokeEnabled,
@@ -945,10 +865,10 @@ fun SyncedLyricsView(
                             onUpdateLyricsSettings?.invoke { it.copy(isWordByWordKaraokeEnabled = checked) }
                         },
                         colors = SwitchDefaults.colors(
-                            checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                            checkedThumbColor = Color.White,
                             checkedTrackColor = highlightColor,
-                            uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            uncheckedTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+                            uncheckedThumbColor = neo.textSecondary,
+                            uncheckedTrackColor = neo.background
                         )
                     )
                 }
@@ -957,4 +877,80 @@ fun SyncedLyricsView(
             }
         }
     }
+
+    if (showImportDialog && onImportLyrics != null) {
+        ManualLyricsImportDialog(
+            trackTitle = trackTitle,
+            draft = manualLyricsDraft,
+            onDraftChange = { manualLyricsDraft = it },
+            onSave = {
+                if (manualLyricsDraft.isNotBlank()) {
+                    onImportLyrics(manualLyricsDraft)
+                    manualLyricsDraft = ""
+                    showImportDialog = false
+                }
+            },
+            onDismiss = { showImportDialog = false }
+        )
+    }
+}
+
+@Composable
+private fun ManualLyricsImportDialog(
+    trackTitle: String,
+    draft: String,
+    onDraftChange: (String) -> Unit,
+    onSave: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val neo = MaterialTheme.neoBrutal
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = neo.card,
+        titleContentColor = neo.textPrimary,
+        textContentColor = neo.textPrimary,
+        title = {
+            Text(
+                text = "Import Lyrics for $trackTitle",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold)
+            )
+        },
+        text = {
+            Column {
+                Text(
+                    text = "Paste synced .lrc tags (e.g. [00:14.20] Line) or plain lyrics text.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = neo.textSecondary
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = onDraftChange,
+                    placeholder = { Text("[00:12.00] First line...") },
+                    minLines = 5,
+                    maxLines = 8,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = neo.textPrimary,
+                        unfocusedTextColor = neo.textPrimary,
+                        focusedBorderColor = neo.border,
+                        unfocusedBorderColor = neo.border
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onSave,
+                colors = ButtonDefaults.buttonColors(containerColor = neo.yellow, contentColor = neo.onYellow)
+            ) {
+                Text("Save Lyrics", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = neo.textSecondary, fontWeight = FontWeight.Bold)
+            }
+        }
+    )
 }

@@ -2,6 +2,7 @@ package com.example.data.model
 
 import com.example.ui.theme.AccentColorTheme
 import com.example.ui.theme.BackgroundThemeMode
+import com.example.ui.theme.ThemePaletteOption
 
 enum class LyricsFontWeight(val displayName: String) {
     EXTRA_LIGHT("Extra Light"),
@@ -20,26 +21,27 @@ enum class LyricsAlignment(val displayName: String) {
 }
 
 enum class LyricsHighlightColor(val displayName: String, val colorHex: Long) {
-    ELECTRIC_BLUE("Electric Blue", 0xFF00D2FF),
-    CYAN_GLOW("Cyan Neon", 0xFF00E5FF),
-    AZURE_SKY("Azure Sky", 0xFF38BDF8),
+    HOT_PINK("Vox Pink", 0xFFF00078),
+    ELECTRIC_BLUE("Electric Blue", 0xFF0070F3),
+    CYAN_GLOW("Cyan Neon", 0xFF00DDE5),
+    VOX_YELLOW("Vox Yellow", 0xFFFFD900),
     NEON_PURPLE("Neon Violet", 0xFFA855F7),
     EMERALD_MINT("Emerald Mint", 0xFF10B981),
     CORAL_GOLD("Golden Amber", 0xFFF59E0B),
-    PURE_WHITE("Pure White", 0xFFFFFFFF)
+    PURE_WHITE("Ink Black", 0xFF111111)
 }
 
 data class LyricsCustomizationSettings(
     val fontWeight: LyricsFontWeight = LyricsFontWeight.BOLD,
     val fontSizeSp: Float = 24f,
     val lineSpacingFactor: Float = 1.35f,
-    val letterSpacingSp: Float = 0.5f,
-    val alignment: LyricsAlignment = LyricsAlignment.LEFT,
+    val letterSpacingSp: Float = 0.2f,
+    val alignment: LyricsAlignment = LyricsAlignment.CENTER,
     val textOpacity: Float = 0.95f,
-    val highlightColor: LyricsHighlightColor = LyricsHighlightColor.ELECTRIC_BLUE,
+    val highlightColor: LyricsHighlightColor = LyricsHighlightColor.HOT_PINK,
     val glowIntensity: Float = 0.85f,
-    val inactiveBlurDp: Float = 1.8f,
-    val isWordByWordKaraokeEnabled: Boolean = true,
+    val inactiveBlurDp: Float = 0f,
+    val isWordByWordKaraokeEnabled: Boolean = false,
     val showTranslation: Boolean = false,
     val selectedLanguage: String = "Original"
 )
@@ -51,8 +53,8 @@ enum class EqualizerBandsMode(val displayName: String, val bandCount: Int) {
 }
 
 enum class ArtworkStyle(val displayName: String) {
-    FLOATING_GLASS("Liquid Glass 3D"),
-    ROUNDED("iOS Smooth (16dp)"),
+    FLOATING_GLASS("Neo-Brutal Frame"),
+    ROUNDED("Smooth Rounded"),
     VINYL("Spinning Vinyl"),
     CIRCLE("Circular Disc")
 }
@@ -63,8 +65,8 @@ enum class PlayerLayout(val displayName: String) {
 }
 
 enum class NavigationBarStyle(val displayName: String) {
-    FLOATING_PILL("Floating Glass Pill"),
-    DOCKED_CAPSULE("Docked Edge Capsule")
+    FLOATING_PILL("Neo-Brutal Floating Bar"),
+    DOCKED_CAPSULE("Docked Capsule")
 }
 
 enum class CustomAppIcon(val displayName: String, val colorHex: Long) {
@@ -81,9 +83,9 @@ enum class CustomAppIcon(val displayName: String, val colorHex: Long) {
 }
 
 enum class VisualizerType(val displayName: String) {
-    SPECTRUM_BARS("Liquid Glass Bars"),
-    SOUND_WAVE("Fluid Refraction Wave"),
-    CIRCULAR_PULSE("Ambient Sonic Rings"),
+    SPECTRUM_BARS("Spectrum Bars"),
+    SOUND_WAVE("Fluid Wave"),
+    CIRCULAR_PULSE("Sonic Rings"),
     GLOWING_ORB("Luminescent Aura")
 }
 
@@ -96,16 +98,77 @@ data class AudioTelemetry(
 )
 
 enum class UiInterfaceStyle(val displayName: String, val subtitle: String) {
-    IOS_26("iOS 26", "Liquid Glass, specular rims & Dynamic Island"),
-    MATERIAL_3("Material 3", "Tonal surfaces, expressive squircles & M3 bar")
+    IOS_26("iOS 26", "Neo-Brutal Retro-Pop aesthetic with pill chrome"),
+    MATERIAL_3("Material 3", "Expressive high-contrast tonal surfaces")
 }
+
+enum class NavTabId(val label: String) {
+    MUSIC("Music"),
+    SEARCH("Search"),
+    PLAYLISTS("Playlists"),
+    SETTINGS("Settings")
+}
+
+enum class DurationPreset(val seconds: Int, val label: String) {
+    TEN_S(10, "10s"),
+    FIFTEEN_S(15, "15s"),
+    TWENTY_S(20, "20s (Default)"),
+    THIRTY_S(30, "30s"),
+    FORTY_FIVE_S(45, "45s"),
+    SIXTY_S(60, "60s"),
+    NINETY_S(90, "90s"),
+    ONE_TWENTY_S(120, "120s"),
+    CUSTOM(-1, "Custom")
+}
+
+enum class BitrateFilterTier(val displayName: String) {
+    ALL("All Bitrates"),
+    HIGH_256_PLUS("High (256+ kbps)"),
+    LOW_UNDER_192("Low (<192 kbps)")
+}
+
+data class LibraryQualityFilter(
+    val selectedFormats: Set<String> = emptySet(),
+    val losslessOnly: Boolean = false,
+    val hiResOnly: Boolean = false,
+    val bitrateTier: BitrateFilterTier = BitrateFilterTier.ALL,
+    val minSampleRateHz: Int = 0,
+    val minBitDepth: Int = 0
+) {
+    val isActive: Boolean
+        get() = selectedFormats.isNotEmpty() ||
+                losslessOnly ||
+                hiResOnly ||
+                bitrateTier != BitrateFilterTier.ALL ||
+                minSampleRateHz > 0 ||
+                minBitDepth > 0
+}
+
+data class SmartScannerSettings(
+    val isSmartScannerEnabled: Boolean = true,
+    val scanMusicOnly: Boolean = true,
+    val excludeRingtones: Boolean = true,
+    val excludeNotifications: Boolean = true,
+    val excludeAlarms: Boolean = true,
+    val excludeSystemSounds: Boolean = true,
+    val excludeVoiceRecordings: Boolean = true,
+    val excludePodcasts: Boolean = false,
+    val excludeAudiobooks: Boolean = true,
+    val excludeShortClips: Boolean = true,
+    val excludeDuplicates: Boolean = false,
+    val minDurationSeconds: Int = 20, // Default MUST be 20 seconds (strictly < 20s excluded; == 20s kept)
+    val maxDurationSeconds: Int = 0,  // 0 = Unlimited
+    val includedFolderPaths: List<String> = emptyList(),
+    val excludedFolderPaths: List<String> = emptyList()
+)
 
 data class PlayerSettings(
     val uiInterfaceStyle: UiInterfaceStyle = UiInterfaceStyle.IOS_26,
-    val bgTheme: BackgroundThemeMode = BackgroundThemeMode.AMOLED_BLACK,
-    val accentTheme: AccentColorTheme = AccentColorTheme.ELECTRIC_BLUE,
-    val customAccentHex: String = "#00D2FF",
-    val customBgHex: String = "#05070E",
+    val themePalette: ThemePaletteOption = ThemePaletteOption.CLASSIC_80S_VOX,
+    val bgTheme: BackgroundThemeMode = BackgroundThemeMode.LIGHT,
+    val accentTheme: AccentColorTheme = AccentColorTheme.PINK,
+    val customAccentHex: String = "#F00078",
+    val customBgHex: String = "#F7F7F7",
     val appIcon: CustomAppIcon = CustomAppIcon.ORIGINAL_SONIQ,
     val crossfadeSeconds: Int = 3,
     val isGaplessEnabled: Boolean = true,
@@ -124,16 +187,19 @@ data class PlayerSettings(
     val artworkStyle: ArtworkStyle = ArtworkStyle.FLOATING_GLASS,
     val playerLayout: PlayerLayout = PlayerLayout.CLASSIC_PLAYER,
     val navBarStyle: NavigationBarStyle = NavigationBarStyle.FLOATING_PILL,
+    val navTabOrder: List<String> = listOf("MUSIC", "SEARCH", "PLAYLISTS", "SETTINGS"),
+    val hiddenNavTabs: Set<String> = emptySet(),
     val visualizerType: VisualizerType = VisualizerType.SPECTRUM_BARS,
-    val isDarkMode: Boolean = true,
+    val isDarkMode: Boolean = false,
     val glassTransparency: Float = 0.25f,
     val blurIntensity: Float = 25f,
     val animationIntensity: Float = 1.0f,
     val isAnimationsEnabled: Boolean = true,
     val isGradientBgEnabled: Boolean = true,
     val isBlurredBackgroundEnabled: Boolean = true,
-    val isDynamicIslandEnabled: Boolean = true,
-    val autoExpandDynamicIsland: Boolean = false
+    val isDynamicIslandEnabled: Boolean = false,
+    val autoExpandDynamicIsland: Boolean = false,
+    val smartScannerSettings: SmartScannerSettings = SmartScannerSettings()
 )
 
 data class ListeningStatistics(

@@ -1,17 +1,16 @@
 package com.example.ui.components
 
-import androidx.compose.animation.AnimatedVisibility
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -38,19 +38,14 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.TimerOff
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -58,14 +53,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ui.theme.neoBrutal
 import com.example.ui.viewmodel.SoniqViewModel
 import java.util.Locale
 
@@ -75,16 +69,18 @@ fun SleepTimerSheet(
     viewModel: SoniqViewModel,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
-    isDark: Boolean = true,
-    accentColor: Color = Color(0xFF00E5FF)
+    isDark: Boolean = false,
+    accentColor: Color = MaterialTheme.neoBrutal.cyan
 ) {
+    BackHandler { onDismiss() }
+
+    val neo = MaterialTheme.neoBrutal
     val playbackState by viewModel.playbackState.collectAsState()
     val isTimerActive = playbackState.sleepTimerRemainingSeconds > 0
     val isEndOfTrack = playbackState.isSleepTimerEndOfTrack
     val currentTrack = playbackState.currentTrack
 
     var customMinutes by remember { mutableIntStateOf(20) }
-
     val presetDurations = listOf(5, 10, 15, 30, 45, 60, 90)
 
     val infiniteTransition = rememberInfiniteTransition(label = "sleep_glow")
@@ -102,55 +98,56 @@ fun SleepTimerSheet(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.72f))
-            .clickable(onClick = onDismiss),
+            .background(Color.Black.copy(alpha = 0.55f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss
+            ),
         contentAlignment = Alignment.BottomCenter
     ) {
-        Surface(
+        val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(0.85f)
-                .clickable(enabled = false) {} // Prevent click-through
-                .clip(RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp))
-                .border(
-                    width = 1.dp,
-                    brush = Brush.verticalGradient(
-                        listOf(
-                            Color.White.copy(alpha = 0.35f),
-                            Color.White.copy(alpha = 0.05f)
-                        )
-                    ),
-                    shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
-                ),
-            color = if (isDark) Color(0xFF0A0F1D).copy(alpha = 0.96f) else Color(0xFFF3F5FA).copy(alpha = 0.98f)
+                .fillMaxHeight(0.86f)
+                .clip(sheetShape)
+                .background(neo.background)
+                .border(2.5.dp, neo.border, sheetShape)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                )
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(24.dp)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 20.dp)
             ) {
-                // Top Header Row
+                // Header Row
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
                         Box(
                             modifier = Modifier
-                                .size(42.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    Brush.linearGradient(
-                                        listOf(Color(0xFF6366F1), Color(0xFF8B5CF6))
-                                    )
-                                ),
+                                .size(46.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(neo.yellow)
+                                .border(2.dp, neo.border, RoundedCornerShape(14.dp)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                Icons.Default.Bedtime,
-                                contentDescription = null,
-                                tint = Color.White,
+                                imageVector = Icons.Default.Bedtime,
+                                contentDescription = "Sleep Timer",
+                                tint = neo.onYellow,
                                 modifier = Modifier.size(24.dp)
                             )
                         }
@@ -160,98 +157,83 @@ fun SleepTimerSheet(
                                 Text(
                                     text = "Sleep Timer",
                                     style = MaterialTheme.typography.titleLarge.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 20.sp,
-                                        color = if (isDark) Color.White else Color(0xFF0F172A)
-                                    )
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 20.sp
+                                    ),
+                                    color = neo.textPrimary
                                 )
                                 if (isTimerActive) {
                                     Spacer(modifier = Modifier.width(8.dp))
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .background(accentColor.copy(alpha = 0.2f))
-                                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                                    ) {
-                                        Text(
-                                            text = "ACTIVE",
-                                            fontSize = 9.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = accentColor
-                                        )
-                                    }
+                                    NeoBrutalPillBadge(
+                                        text = "ACTIVE",
+                                        backgroundColor = neo.pink,
+                                        textColor = neo.onPink,
+                                        fontSize = 10,
+                                        cornerRadius = 8.dp,
+                                        horizontalPadding = 8.dp,
+                                        verticalPadding = 3.dp
+                                    )
                                 }
                             }
                             Text(
                                 text = "Pauses playback and gently fades out",
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontSize = 12.sp,
-                                    color = if (isDark) Color.White.copy(alpha = 0.6f) else Color(0xFF64748B)
-                                )
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                                color = neo.textSecondary
                             )
                         }
                     }
 
-                    IconButton(
+                    NeoBrutalIconButton(
                         onClick = onDismiss,
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.1f))
-                            .testTag("close_sleep_timer_btn")
+                        backgroundColor = neo.card,
+                        size = 48.dp,
+                        modifier = Modifier.testTag("close_sleep_timer_btn")
                     ) {
                         Icon(
-                            Icons.Default.Close,
+                            imageVector = Icons.Default.Close,
                             contentDescription = "Close",
-                            tint = if (isDark) Color.White else Color(0xFF0F172A),
+                            tint = neo.textPrimary,
                             modifier = Modifier.size(20.dp)
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(18.dp))
+                Spacer(modifier = Modifier.height(16.dp))
 
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                     contentPadding = PaddingValues(bottom = 24.dp)
                 ) {
-                    // Active Countdown Hero Card (When Active)
+                    // Active Countdown Hero Card
                     if (isTimerActive) {
                         item {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(22.dp))
-                                    .background(
-                                        Brush.verticalGradient(
-                                            listOf(
-                                                accentColor.copy(alpha = 0.20f),
-                                                Color(0xFF6366F1).copy(alpha = 0.12f)
-                                            )
-                                        )
-                                    )
-                                    .border(
-                                        1.5.dp,
-                                        accentColor.copy(alpha = 0.55f),
-                                        RoundedCornerShape(22.dp)
-                                    )
-                                    .padding(20.dp)
+                            NeoBrutalCard(
+                                modifier = Modifier.fillMaxWidth(),
+                                backgroundColor = neo.card,
+                                borderColor = neo.pink,
+                                cornerRadius = 22.dp,
+                                borderWidth = 2.4.dp
                             ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(20.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
                                     Box(
                                         modifier = Modifier
                                             .size(54.dp)
                                             .scale(pulseScale)
                                             .clip(CircleShape)
-                                            .background(accentColor.copy(alpha = 0.18f))
-                                            .border(1.dp, accentColor.copy(alpha = 0.6f), CircleShape),
+                                            .background(neo.yellow)
+                                            .border(2.dp, neo.border, CircleShape),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
-                                            Icons.Default.Timer,
+                                            imageVector = Icons.Default.Timer,
                                             contentDescription = null,
-                                            tint = accentColor,
+                                            tint = neo.onYellow,
                                             modifier = Modifier.size(28.dp)
                                         )
                                     }
@@ -259,101 +241,91 @@ fun SleepTimerSheet(
                                     Spacer(modifier = Modifier.height(10.dp))
 
                                     val remainingSeconds = playbackState.sleepTimerRemainingSeconds
-                                    val formattedTime = formatTimerTime(remainingSeconds)
-
                                     Text(
-                                        text = formattedTime,
+                                        text = formatTimerTime(remainingSeconds),
                                         style = MaterialTheme.typography.displaySmall.copy(
                                             fontWeight = FontWeight.ExtraBold,
                                             fontSize = 36.sp,
-                                            letterSpacing = 1.sp,
-                                            color = if (isDark) Color.White else Color(0xFF0F172A)
-                                        )
+                                            letterSpacing = 1.sp
+                                        ),
+                                        color = neo.textPrimary
                                     )
 
                                     Text(
-                                        text = if (isEndOfTrack) "Pausing at the end of current track" else "Music will smoothly fade out over final 15s",
-                                        style = MaterialTheme.typography.bodySmall.copy(
-                                            fontSize = 11.sp,
-                                            color = if (isDark) Color.White.copy(alpha = 0.7f) else Color(0xFF64748B)
-                                        )
+                                        text = if (isEndOfTrack) {
+                                            "Pausing at the end of current track"
+                                        } else {
+                                            "Music fades smoothly over the final 15s"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                                        color = neo.textSecondary
                                     )
 
                                     Spacer(modifier = Modifier.height(16.dp))
 
-                                    // Quick Adjustments Row: +5m, +15m, Turn Off
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
-                                        Button(
-                                            onClick = { viewModel.addSleepTimerMinutes(5) },
+                                        NeoBrutalCard(
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .height(40.dp)
-                                                .clip(RoundedCornerShape(20.dp))
-                                                .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(20.dp)),
-                                            colors = ButtonDefaults.buttonColors(
-                                                containerColor = Color.White.copy(alpha = if (isDark) 0.10f else 0.5f)
-                                            ),
-                                            contentPadding = PaddingValues(0.dp)
+                                                .height(44.dp),
+                                            backgroundColor = neo.yellow,
+                                            cornerRadius = 14.dp,
+                                            onClick = { viewModel.addSleepTimerMinutes(5) }
                                         ) {
                                             Text(
                                                 text = "+5 Min",
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = if (isDark) Color.White else Color(0xFF0F172A)
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = neo.onYellow,
+                                                modifier = Modifier.align(Alignment.Center)
                                             )
                                         }
 
-                                        Button(
-                                            onClick = { viewModel.addSleepTimerMinutes(15) },
+                                        NeoBrutalCard(
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .height(40.dp)
-                                                .clip(RoundedCornerShape(20.dp))
-                                                .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(20.dp)),
-                                            colors = ButtonDefaults.buttonColors(
-                                                containerColor = Color.White.copy(alpha = if (isDark) 0.10f else 0.5f)
-                                            ),
-                                            contentPadding = PaddingValues(0.dp)
+                                                .height(44.dp),
+                                            backgroundColor = neo.cyan,
+                                            cornerRadius = 14.dp,
+                                            onClick = { viewModel.addSleepTimerMinutes(15) }
                                         ) {
                                             Text(
                                                 text = "+15 Min",
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = if (isDark) Color.White else Color(0xFF0F172A)
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = neo.onCyan,
+                                                modifier = Modifier.align(Alignment.Center)
                                             )
                                         }
 
-                                        Button(
-                                            onClick = {
-                                                viewModel.cancelSleepTimer()
-                                            },
+                                        NeoBrutalCard(
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .height(40.dp)
-                                                .clip(RoundedCornerShape(20.dp))
-                                                .border(1.dp, Color(0xFFEF4444).copy(alpha = 0.5f), RoundedCornerShape(20.dp))
+                                                .height(44.dp)
                                                 .testTag("cancel_sleep_timer_btn"),
-                                            colors = ButtonDefaults.buttonColors(
-                                                containerColor = Color(0xFFEF4444).copy(alpha = 0.18f)
-                                            ),
-                                            contentPadding = PaddingValues(0.dp)
+                                            backgroundColor = neo.pink,
+                                            cornerRadius = 14.dp,
+                                            onClick = { viewModel.cancelSleepTimer() }
                                         ) {
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Row(
+                                                modifier = Modifier.align(Alignment.Center),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
                                                 Icon(
-                                                    Icons.Default.TimerOff,
-                                                    contentDescription = null,
-                                                    tint = Color(0xFFEF4444),
-                                                    modifier = Modifier.size(14.dp)
+                                                    imageVector = Icons.Default.TimerOff,
+                                                    contentDescription = "Stop",
+                                                    tint = neo.onPink,
+                                                    modifier = Modifier.size(15.dp)
                                                 )
                                                 Spacer(modifier = Modifier.width(4.dp))
                                                 Text(
                                                     text = "Stop",
-                                                    fontSize = 12.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = Color(0xFFEF4444)
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = neo.onPink
                                                 )
                                             }
                                         }
@@ -363,54 +335,36 @@ fun SleepTimerSheet(
                         }
                     }
 
-                    // Section: End of Current Track Option
+                    // Track Based Timer
                     if (currentTrack != null) {
                         item {
                             Text(
-                                text = "Track Based Timer",
+                                text = "TRACK BASED TIMER",
                                 style = MaterialTheme.typography.labelLarge.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 14.sp,
-                                    color = if (isDark) Color.White else Color(0xFF1E293B)
-                                )
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 12.sp,
+                                    letterSpacing = 0.8.sp
+                                ),
+                                color = neo.textSecondary
                             )
                             Spacer(modifier = Modifier.height(8.dp))
 
-                            Box(
+                            NeoBrutalCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(
-                                        if (isEndOfTrack) {
-                                            Brush.linearGradient(
-                                                listOf(
-                                                    accentColor.copy(alpha = 0.25f),
-                                                    Color(0xFF6366F1).copy(alpha = 0.25f)
-                                                )
-                                            )
-                                        } else {
-                                            Brush.verticalGradient(
-                                                listOf(
-                                                    Color.White.copy(alpha = if (isDark) 0.08f else 0.5f),
-                                                    Color.White.copy(alpha = if (isDark) 0.03f else 0.25f)
-                                                )
-                                            )
-                                        }
-                                    )
-                                    .border(
-                                        width = 1.dp,
-                                        color = if (isEndOfTrack) accentColor else Color.White.copy(alpha = 0.15f),
-                                        shape = RoundedCornerShape(16.dp)
-                                    )
-                                    .clickable {
-                                        viewModel.setSleepTimerEndOfTrack()
-                                        onDismiss()
-                                    }
-                                    .padding(14.dp)
-                                    .testTag("timer_end_of_track_btn")
+                                    .testTag("timer_end_of_track_btn"),
+                                backgroundColor = if (isEndOfTrack) neo.yellow.copy(alpha = 0.3f) else neo.card,
+                                borderColor = if (isEndOfTrack) neo.pink else neo.border,
+                                cornerRadius = 16.dp,
+                                onClick = {
+                                    viewModel.setSleepTimerEndOfTrack()
+                                    onDismiss()
+                                }
                             ) {
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(14.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
@@ -420,16 +374,17 @@ fun SleepTimerSheet(
                                     ) {
                                         Box(
                                             modifier = Modifier
-                                                .size(36.dp)
-                                                .clip(CircleShape)
-                                                .background(accentColor.copy(alpha = 0.15f)),
+                                                .size(40.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(neo.cyan)
+                                                .border(1.8.dp, neo.border, RoundedCornerShape(10.dp)),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Icon(
-                                                Icons.Default.MusicNote,
+                                                imageVector = Icons.Default.MusicNote,
                                                 contentDescription = null,
-                                                tint = accentColor,
-                                                modifier = Modifier.size(18.dp)
+                                                tint = neo.onCyan,
+                                                modifier = Modifier.size(20.dp)
                                             )
                                         }
                                         Spacer(modifier = Modifier.width(12.dp))
@@ -437,123 +392,93 @@ fun SleepTimerSheet(
                                             Text(
                                                 text = "End of Current Track",
                                                 style = MaterialTheme.typography.bodyMedium.copy(
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = if (isDark) Color.White else Color(0xFF0F172A)
-                                                )
+                                                    fontWeight = FontWeight.ExtraBold
+                                                ),
+                                                color = neo.textPrimary
                                             )
                                             Text(
-                                                text = "${currentTrack.title} by ${currentTrack.artist}",
-                                                style = MaterialTheme.typography.bodySmall.copy(
-                                                    fontSize = 11.sp,
-                                                    color = if (isDark) Color.White.copy(alpha = 0.6f) else Color(0xFF64748B)
-                                                ),
+                                                text = "${currentTrack.title} • ${currentTrack.artist}",
+                                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                                                color = neo.textSecondary,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                     }
 
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(Color.White.copy(alpha = 0.1f))
-                                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                                    ) {
-                                        Text(
-                                            text = if (isEndOfTrack) "Active" else "Select",
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (isEndOfTrack) accentColor else (if (isDark) Color.White else Color(0xFF0F172A))
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
+                                    Spacer(modifier = Modifier.width(8.dp))
 
-                    // Section: Quick Duration Presets
-                    item {
-                        Text(
-                            text = "Quick Presets",
-                            style = MaterialTheme.typography.labelLarge.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 14.sp,
-                                color = if (isDark) Color.White else Color(0xFF1E293B)
-                            )
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            presetDurations.forEach { minutes ->
-                                val isSelected = isTimerActive && !isEndOfTrack &&
-                                        (playbackState.sleepTimerRemainingSeconds in (minutes * 60 - 55)..(minutes * 60))
-
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(
-                                            if (isSelected) {
-                                                Brush.linearGradient(listOf(accentColor, Color(0xFF6366F1)))
-                                            } else {
-                                                Brush.verticalGradient(
-                                                    listOf(
-                                                        Color.White.copy(alpha = if (isDark) 0.12f else 0.6f),
-                                                        Color.White.copy(alpha = if (isDark) 0.04f else 0.3f)
-                                                    )
-                                                )
-                                            }
-                                        )
-                                        .border(
-                                            width = 1.dp,
-                                            color = if (isSelected) Color.White.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.2f),
-                                            shape = RoundedCornerShape(14.dp)
-                                        )
-                                        .clickable {
-                                            viewModel.setSleepTimer(minutes)
-                                            onDismiss()
-                                        }
-                                        .padding(horizontal = 16.dp, vertical = 12.dp)
-                                        .testTag("preset_timer_${minutes}m")
-                                ) {
-                                    Text(
-                                        text = "$minutes min",
-                                        style = MaterialTheme.typography.labelMedium.copy(
-                                            fontSize = 13.sp,
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                                            color = if (isSelected || isDark) Color.White else Color(0xFF0F172A)
-                                        )
+                                    NeoBrutalPillBadge(
+                                        text = if (isEndOfTrack) "ACTIVE" else "SELECT",
+                                        backgroundColor = if (isEndOfTrack) neo.pink else neo.yellow,
+                                        textColor = if (isEndOfTrack) neo.onPink else neo.onYellow,
+                                        fontSize = 11,
+                                        cornerRadius = 10.dp,
+                                        horizontalPadding = 10.dp,
+                                        verticalPadding = 5.dp
                                     )
                                 }
                             }
                         }
                     }
 
-                    // Section: Custom Duration Slider & Stepper
+                    // Quick Presets
                     item {
-                        Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Custom Duration",
+                            text = "QUICK PRESETS",
                             style = MaterialTheme.typography.labelLarge.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 14.sp,
-                                color = if (isDark) Color.White else Color(0xFF1E293B)
-                            )
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 12.sp,
+                                letterSpacing = 0.8.sp
+                            ),
+                            color = neo.textSecondary
                         )
                         Spacer(modifier = Modifier.height(10.dp))
 
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(Color.White.copy(alpha = if (isDark) 0.05f else 0.45f))
-                                .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(18.dp))
-                                .padding(16.dp)
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Column {
+                            presetDurations.forEach { minutes ->
+                                val isSelected = isTimerActive && !isEndOfTrack &&
+                                    (playbackState.sleepTimerRemainingSeconds in (minutes * 60 - 55)..(minutes * 60))
+
+                                NeoBrutalFilterChip(
+                                    label = "$minutes min",
+                                    isSelected = isSelected,
+                                    selectedBackgroundColor = neo.pink,
+                                    selectedTextColor = neo.onPink,
+                                    onClick = {
+                                        viewModel.setSleepTimer(minutes)
+                                        onDismiss()
+                                    },
+                                    modifier = Modifier.testTag("preset_timer_${minutes}m")
+                                )
+                            }
+                        }
+                    }
+
+                    // Custom Duration Slider & Stepper
+                    item {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "CUSTOM DURATION",
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 12.sp,
+                                letterSpacing = 0.8.sp
+                            ),
+                            color = neo.textSecondary
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        NeoBrutalCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            backgroundColor = neo.card,
+                            cornerRadius = 18.dp
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp)) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -562,47 +487,39 @@ fun SleepTimerSheet(
                                     Text(
                                         text = "$customMinutes minutes",
                                         style = MaterialTheme.typography.titleMedium.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 18.sp,
-                                            color = accentColor
-                                        )
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontSize = 19.sp
+                                        ),
+                                        color = neo.pink
                                     )
 
-                                    // Stepper (+ / -)
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        IconButton(
-                                            onClick = {
-                                                if (customMinutes > 5) customMinutes -= 5
-                                            },
-                                            modifier = Modifier
-                                                .size(34.dp)
-                                                .clip(CircleShape)
-                                                .background(Color.White.copy(alpha = 0.1f))
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        NeoBrutalIconButton(
+                                            onClick = { if (customMinutes > 5) customMinutes -= 5 },
+                                            backgroundColor = neo.background,
+                                            size = 48.dp
                                         ) {
                                             Icon(
-                                                Icons.Default.Remove,
+                                                imageVector = Icons.Default.Remove,
                                                 contentDescription = "Decrease minutes",
-                                                tint = if (isDark) Color.White else Color(0xFF0F172A),
-                                                modifier = Modifier.size(16.dp)
+                                                tint = neo.textPrimary,
+                                                modifier = Modifier.size(18.dp)
                                             )
                                         }
 
-                                        Spacer(modifier = Modifier.width(8.dp))
-
-                                        IconButton(
-                                            onClick = {
-                                                if (customMinutes < 180) customMinutes += 5
-                                            },
-                                            modifier = Modifier
-                                                .size(34.dp)
-                                                .clip(CircleShape)
-                                                .background(Color.White.copy(alpha = 0.1f))
+                                        NeoBrutalIconButton(
+                                            onClick = { if (customMinutes < 180) customMinutes += 5 },
+                                            backgroundColor = neo.background,
+                                            size = 48.dp
                                         ) {
                                             Icon(
-                                                Icons.Default.Add,
+                                                imageVector = Icons.Default.Add,
                                                 contentDescription = "Increase minutes",
-                                                tint = if (isDark) Color.White else Color(0xFF0F172A),
-                                                modifier = Modifier.size(16.dp)
+                                                tint = neo.textPrimary,
+                                                modifier = Modifier.size(18.dp)
                                             )
                                         }
                                     }
@@ -614,47 +531,34 @@ fun SleepTimerSheet(
                                     valueRange = 1f..120f,
                                     steps = 118,
                                     colors = SliderDefaults.colors(
-                                        thumbColor = accentColor,
-                                        activeTrackColor = accentColor,
-                                        inactiveTrackColor = Color.White.copy(alpha = 0.2f)
+                                        thumbColor = neo.pink,
+                                        activeTrackColor = neo.pink,
+                                        inactiveTrackColor = neo.seekTrack.copy(alpha = 0.3f)
                                     ),
                                     modifier = Modifier.fillMaxWidth()
                                 )
 
                                 Spacer(modifier = Modifier.height(10.dp))
 
-                                Button(
+                                NeoBrutalCard(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(50.dp)
+                                        .testTag("start_custom_sleep_timer_btn"),
+                                    backgroundColor = neo.cyan,
+                                    cornerRadius = 16.dp,
                                     onClick = {
                                         viewModel.setSleepTimer(customMinutes)
                                         onDismiss()
-                                    },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(46.dp)
-                                        .clip(RoundedCornerShape(23.dp))
-                                        .testTag("start_custom_sleep_timer_btn"),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = Color.Transparent
-                                    ),
-                                    contentPadding = PaddingValues(0.dp)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .background(
-                                                Brush.linearGradient(
-                                                    listOf(accentColor, Color(0xFF6366F1))
-                                                )
-                                            ),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = "Set Timer for $customMinutes min",
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 14.sp,
-                                            color = Color.White
-                                        )
                                     }
+                                ) {
+                                    Text(
+                                        text = "Set Timer for $customMinutes min",
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 15.sp,
+                                        color = neo.onCyan,
+                                        modifier = Modifier.align(Alignment.Center)
+                                    )
                                 }
                             }
                         }

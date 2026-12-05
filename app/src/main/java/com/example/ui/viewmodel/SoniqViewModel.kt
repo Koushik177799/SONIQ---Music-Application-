@@ -35,6 +35,7 @@ import com.example.data.repository.UpdateRepository
 import com.example.data.service.MusicPlaybackService
 import com.example.ui.theme.AccentColorTheme
 import com.example.ui.theme.BackgroundThemeMode
+import com.example.ui.theme.ThemePaletteOption
 import com.example.util.AppIconManager
 import com.example.util.AppIconVariant
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -46,8 +47,29 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 
+import android.content.IntentSender
+import com.example.data.audio.DuplicateDetectionEngine
+import com.example.data.model.BitrateFilterTier
+import com.example.data.model.DuplicateGroup
+import com.example.data.model.ExcludedAudioEntity
+import com.example.data.model.ExclusionCategory
+import com.example.data.model.LibraryQualityFilter
+import com.example.data.model.ScanProgressState
+import com.example.data.model.ScanReport
+import com.example.data.model.SmartScannerSettings
+import com.example.data.model.UserOverrideDecision
+import com.example.data.repository.FileDeleteResult
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.flowOn
+
 enum class MainNavDestination {
     HOME, LIBRARY, SEARCH, SETTINGS, EQUALIZER
+}
+
+enum class SoniqSubScreen {
+    SMART_SCANNER_SETTINGS,
+    DUPLICATE_SONGS,
+    EXCLUDED_FILES
 }
 
 class SoniqViewModel(application: Application) : AndroidViewModel(application), MusicPlaybackService.ServicePlaybackCallback {
@@ -60,6 +82,9 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
     // Navigation State
     private val _currentDestination = MutableStateFlow(MainNavDestination.HOME)
     val currentDestination: StateFlow<MainNavDestination> = _currentDestination.asStateFlow()
+
+    private val _activeSubScreen = MutableStateFlow<SoniqSubScreen?>(null)
+    val activeSubScreen: StateFlow<SoniqSubScreen?> = _activeSubScreen.asStateFlow()
 
     private val _selectedPlaylist = MutableStateFlow<Playlist?>(null)
     val selectedPlaylist: StateFlow<Playlist?> = _selectedPlaylist.asStateFlow()
@@ -173,6 +198,82 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
 
     private val _isScanning = MutableStateFlow(false)
     val isScanning: StateFlow<Boolean> = _isScanning.asStateFlow()
+
+    private val _scanProgress = MutableStateFlow(ScanProgressState())
+    val scanProgress: StateFlow<ScanProgressState> = _scanProgress.asStateFlow()
+
+    val latestScanReport: StateFlow<ScanReport?> = repository.getLatestScanReport()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val excludedAudioFiles: StateFlow<List<ExcludedAudioEntity>> = repository.getAllExcludedAudio()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val ignoredDuplicateSignatures: StateFlow<Set<String>> = repository.getIgnoredDuplicateSignatures()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
+
+    val duplicateGroups: StateFlow<List<DuplicateGroup>> = combine(
+        allTracks,
+        excludedAudioFiles,
+        ignoredDuplicateSignatures
+    ) { tracks, excluded, ignored ->
+        val excludedDuplicatesAsTracks = excluded
+            .filter { it.categoryName == ExclusionCategory.DUPLICATE_TRACK.name }
+            .map { ex ->
+                Track(
+                    id = ex.id,
+                    title = ex.title,
+                    artist = ex.artist,
+                    album = ex.album,
+                    durationMs = ex.durationMs,
+                    audioUrl = ex.audioUrl,
+                    coverUrl = "",
+                    qualityBadge = "${ex.fileFormat} ${ex.bitrateKbps}K",
+                    localFilePath = ex.localFilePath.ifBlank { null },
+                    bitrateKbps = ex.bitrateKbps,
+                    fileFormat = ex.fileFormat,
+                    fileSizeBytes = ex.fileSizeBytes,
+                    sampleRateHz = ex.sampleRateHz,
+                    bitDepth = ex.bitDepth,
+                    folderPath = ex.folderPath,
+                    folderName = ex.folderName
+                )
+            }
+        val combined = (tracks + excludedDuplicatesAsTracks).distinctBy { it.id }
+        DuplicateDetectionEngine.detectDuplicates(combined, ignored)
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _libraryQualityFilter = MutableStateFlow(LibraryQualityFilter())
+    val libraryQualityFilter: StateFlow<LibraryQualityFilter> = _libraryQualityFilter.asStateFlow()
+
+    val filteredAllTracks: StateFlow<List<Track>> = combine(allTracks, _libraryQualityFilter) { tracks, filter ->
+        if (!filter.isActive) return@combine tracks
+        val losslessFormats = setOf("FLAC", "WAV", "ALAC", "AIFF", "APE")
+        tracks.filter { track ->
+            val fmt = track.fileFormat.uppercase()
+            val matchesFormat = filter.selectedFormats.isEmpty() || fmt in filter.selectedFormats
+            val matchesLossless = !filter.losslessOnly || fmt in losslessFormats
+            val matchesHiRes = !filter.hiResOnly || track.bitDepth >= 24 || track.sampleRateHz >= 48000
+            val matchesBitrate = when (filter.bitrateTier) {
+                BitrateFilterTier.ALL -> true
+                BitrateFilterTier.HIGH_256_PLUS -> track.bitrateKbps >= 256
+                BitrateFilterTier.LOW_UNDER_192 -> track.bitrateKbps < 192
+            }
+            val matchesSampleRate = filter.minSampleRateHz <= 0 || track.sampleRateHz >= filter.minSampleRateHz
+            val matchesBitDepth = filter.minBitDepth <= 0 || track.bitDepth >= filter.minBitDepth
+
+            matchesFormat && matchesLossless && matchesHiRes && matchesBitrate && matchesSampleRate && matchesBitDepth
+        }
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _pendingSystemDeleteRequest = MutableStateFlow<Pair<IntentSender, Track>?>(null)
+    val pendingSystemDeleteRequest: StateFlow<Pair<IntentSender, Track>?> = _pendingSystemDeleteRequest.asStateFlow()
+
+    private val _scannerStatusMessage = MutableStateFlow<String?>(null)
+    val scannerStatusMessage: StateFlow<String?> = _scannerStatusMessage.asStateFlow()
 
     private var lastTrackId: String? = null
 
@@ -390,11 +491,16 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
 
     fun rescanDeviceStorage() {
         viewModelScope.launch {
+            if (_isScanning.value) return@launch
             _isScanning.value = true
             try {
-                repository.scanLocalDeviceAudio()
+                repository.scanLocalDeviceAudio(
+                    settings = _playerSettings.value.smartScannerSettings,
+                    onProgress = { progress -> _scanProgress.value = progress }
+                )
             } finally {
                 _isScanning.value = false
+                _scanProgress.value = ScanProgressState(isScanning = false, phase = "Completed")
             }
         }
     }
@@ -403,6 +509,30 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
         viewModelScope.launch {
             repository.createPlaylist(name, description)
         }
+    }
+
+    fun createPlaylistAndAddTrack(name: String, trackId: String) {
+        viewModelScope.launch {
+            val created = repository.createPlaylist(name.trim(), "")
+            repository.addTrackToPlaylist(created.id, trackId)
+        }
+    }
+
+    fun playLocalMixFromTrack(seedTrack: Track) {
+        val library = allTracks.value
+        if (library.isEmpty()) return
+        val related = library.filter {
+            it.id != seedTrack.id && (
+                (seedTrack.genre.isNotBlank() && it.genre.equals(seedTrack.genre, ignoreCase = true)) ||
+                    it.artist.equals(seedTrack.artist, ignoreCase = true)
+                )
+        }.shuffled()
+        val others = library.filter { it.id != seedTrack.id && it !in related }.shuffled()
+        val mixQueue = (listOf(seedTrack) + related + others).distinctBy { it.id }
+        _queue.value = mixQueue
+        _queueIndex.value = 0
+        audioEngine.playTrack(seedTrack)
+        _scannerStatusMessage.value = "Playing Local Mix from '${seedTrack.title}'"
     }
 
     fun renamePlaylist(playlistId: String, newName: String) {
@@ -728,21 +858,196 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
         )
     }
 
-    // Local Scanning & Folders
+    // Local Scanning, Smart Music Scanner & Duplicate Management
     fun rescanLocalLibrary() {
-        viewModelScope.launch {
-            _isScanning.value = true
-            repository.clearAndRescanLibrary()
-            _isScanning.value = false
-        }
+        rescanDeviceStorage()
     }
 
     fun scanCustomFolder(uri: Uri) {
         viewModelScope.launch {
+            try {
+                getApplication<Application>().contentResolver.takePersistableUriPermission(
+                    uri,
+                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            } catch (_: Exception) {}
+
+            val currentScanner = _playerSettings.value.smartScannerSettings
+            val uriStr = uri.toString()
+            if (uriStr !in currentScanner.includedFolderPaths) {
+                val updated = currentScanner.copy(includedFolderPaths = currentScanner.includedFolderPaths + uriStr)
+                _playerSettings.value = _playerSettings.value.copy(smartScannerSettings = updated)
+                persistSettings()
+            }
+
             _isScanning.value = true
-            repository.scanCustomFolder(uri)
-            _isScanning.value = false
+            try {
+                val added = repository.scanCustomFolder(uri, _playerSettings.value.smartScannerSettings)
+                _scannerStatusMessage.value = "Scanned folder: $added music track(s) added"
+            } finally {
+                _isScanning.value = false
+            }
         }
+    }
+
+    fun rescanFolder(folderPath: String) {
+        viewModelScope.launch {
+            if (folderPath.startsWith("content://")) {
+                _isScanning.value = true
+                try {
+                    val added = repository.scanCustomFolder(
+                        Uri.parse(folderPath),
+                        _playerSettings.value.smartScannerSettings
+                    )
+                    _scannerStatusMessage.value = "Folder rescanned ($added track(s))"
+                } finally {
+                    _isScanning.value = false
+                }
+            } else {
+                rescanDeviceStorage()
+            }
+        }
+    }
+
+    fun updateSmartScannerSettings(
+        triggerRescan: Boolean = true,
+        transform: (SmartScannerSettings) -> SmartScannerSettings
+    ) {
+        val updated = transform(_playerSettings.value.smartScannerSettings)
+        _playerSettings.value = _playerSettings.value.copy(smartScannerSettings = updated)
+        persistSettings()
+        if (triggerRescan) {
+            rescanDeviceStorage()
+        }
+    }
+
+    fun addExcludedFolder(folderPath: String) {
+        val trimmed = folderPath.trim()
+        if (trimmed.isBlank()) return
+        updateSmartScannerSettings(triggerRescan = true) { current ->
+            if (trimmed in current.excludedFolderPaths) current
+            else current.copy(excludedFolderPaths = current.excludedFolderPaths + trimmed)
+        }
+        _scannerStatusMessage.value = "Folder excluded from SONIQ library"
+    }
+
+    fun removeExcludedFolder(folderPath: String) {
+        updateSmartScannerSettings(triggerRescan = true) { current ->
+            current.copy(excludedFolderPaths = current.excludedFolderPaths.filterNot { it == folderPath })
+        }
+        _scannerStatusMessage.value = "Folder restored to SONIQ scanner"
+    }
+
+    fun removeIncludedFolder(folderPath: String) {
+        updateSmartScannerSettings(triggerRescan = true) { current ->
+            current.copy(includedFolderPaths = current.includedFolderPaths.filterNot { it == folderPath })
+        }
+    }
+
+    fun updateLibraryQualityFilter(transform: (LibraryQualityFilter) -> LibraryQualityFilter) {
+        _libraryQualityFilter.value = transform(_libraryQualityFilter.value)
+    }
+
+    fun resetLibraryQualityFilter() {
+        _libraryQualityFilter.value = LibraryQualityFilter()
+    }
+
+    fun markExcludedAsMusic(excluded: ExcludedAudioEntity) {
+        viewModelScope.launch {
+            repository.applyUserAudioDecision(
+                trackId = excluded.id,
+                audioUrl = excluded.audioUrl,
+                filePath = excluded.localFilePath,
+                decision = UserOverrideDecision.INCLUDE_MUSIC
+            )
+            _scannerStatusMessage.value = "'${excluded.title}' added to Music Library"
+        }
+    }
+
+    fun markTrackClassification(track: Track, decision: UserOverrideDecision) {
+        viewModelScope.launch {
+            repository.applyUserAudioDecision(
+                trackId = track.id,
+                audioUrl = track.audioUrl,
+                filePath = track.localFilePath ?: "",
+                decision = decision
+            )
+            _scannerStatusMessage.value = "'${track.title}' — ${decision.displayName}"
+        }
+    }
+
+    fun keepDuplicateVersion(group: DuplicateGroup, trackToKeep: Track) {
+        viewModelScope.launch {
+            repository.applyUserAudioDecision(
+                trackId = trackToKeep.id,
+                audioUrl = trackToKeep.audioUrl,
+                filePath = trackToKeep.localFilePath ?: "",
+                decision = UserOverrideDecision.INCLUDE_MUSIC
+            )
+            group.tracks.filter { it.id != trackToKeep.id }.forEach { other ->
+                repository.applyUserAudioDecision(
+                    trackId = other.id,
+                    audioUrl = other.audioUrl,
+                    filePath = other.localFilePath ?: "",
+                    decision = UserOverrideDecision.EXCLUDE_MANUAL
+                )
+            }
+            _scannerStatusMessage.value = "Kept '${trackToKeep.title}' (${trackToKeep.fileFormat}) in Library"
+        }
+    }
+
+    fun keepHighestQualityForGroup(group: DuplicateGroup) {
+        val recommended = group.tracks.find { it.id == group.recommendedTrackId } ?: return
+        keepDuplicateVersion(group, recommended)
+    }
+
+    fun removeDuplicateFromLibrary(track: Track) {
+        markTrackClassification(track, UserOverrideDecision.EXCLUDE_MANUAL)
+    }
+
+    fun requestDeleteAudioFile(track: Track) {
+        viewModelScope.launch {
+            when (val result = repository.deleteTrackFile(track)) {
+                is FileDeleteResult.Deleted -> {
+                    _scannerStatusMessage.value = "Deleted '${track.title}' from device"
+                }
+                is FileDeleteResult.RequiresSystemConfirmation -> {
+                    _pendingSystemDeleteRequest.value = result.intentSender to result.track
+                }
+                is FileDeleteResult.Failed -> {
+                    _scannerStatusMessage.value = result.message
+                }
+            }
+        }
+    }
+
+    fun onSystemDeleteResult(approved: Boolean) {
+        val pending = _pendingSystemDeleteRequest.value
+        _pendingSystemDeleteRequest.value = null
+        if (approved && pending != null) {
+            viewModelScope.launch {
+                repository.finalizeTrackDeleted(pending.second.id)
+                _scannerStatusMessage.value = "Deleted '${pending.second.title}' from storage"
+            }
+        }
+    }
+
+    fun ignoreDuplicateGroup(group: DuplicateGroup) {
+        viewModelScope.launch {
+            repository.ignoreDuplicateGroup(group.groupSignature)
+            _scannerStatusMessage.value = "Marked as separate songs"
+        }
+    }
+
+    fun mergeDuplicateMetadata(group: DuplicateGroup, targetTrack: Track) {
+        viewModelScope.launch {
+            repository.mergeDuplicateMetadata(group, targetTrack)
+            _scannerStatusMessage.value = "Merged best album metadata into '${targetTrack.title}'"
+        }
+    }
+
+    fun clearScannerStatusMessage() {
+        _scannerStatusMessage.value = null
     }
 
     // Customization & Theming
@@ -751,8 +1056,27 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
         persistSettings()
     }
 
+    fun updateThemePalette(palette: ThemePaletteOption) {
+        val nextBg = if (palette.isDarkPalette) BackgroundThemeMode.DARK else BackgroundThemeMode.LIGHT
+        _playerSettings.value = _playerSettings.value.copy(
+            themePalette = palette,
+            isDarkMode = palette.isDarkPalette,
+            bgTheme = nextBg
+        )
+        persistSettings()
+    }
+
+    fun updateNavTabs(order: List<String>, hidden: Set<String>) {
+        val safeHidden = hidden.filter { it != com.example.data.model.NavTabId.SETTINGS.name }.toSet()
+        _playerSettings.value = _playerSettings.value.copy(
+            navTabOrder = order,
+            hiddenNavTabs = safeHidden
+        )
+        persistSettings()
+    }
+
     fun toggleDarkMode(isDark: Boolean) {
-        val newBg = if (isDark) BackgroundThemeMode.AMOLED_BLACK else BackgroundThemeMode.LIGHT
+        val newBg = if (isDark) BackgroundThemeMode.DARK else BackgroundThemeMode.LIGHT
         _playerSettings.value = _playerSettings.value.copy(
             isDarkMode = isDark,
             bgTheme = newBg
@@ -894,7 +1218,17 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
 
     // Navigation & Sheet Openers
     fun navigateTo(destination: MainNavDestination) {
+        _activeSubScreen.value = null
+        _selectedPlaylist.value = null
         _currentDestination.value = destination
+    }
+
+    fun openSubScreen(subScreen: SoniqSubScreen) {
+        _activeSubScreen.value = subScreen
+    }
+
+    fun closeSubScreen() {
+        _activeSubScreen.value = null
     }
 
     fun selectPlaylist(playlist: Playlist?) {

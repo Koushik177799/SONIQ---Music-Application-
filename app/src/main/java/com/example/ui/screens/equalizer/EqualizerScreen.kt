@@ -75,7 +75,10 @@ import androidx.compose.ui.unit.sp
 import com.example.data.model.CustomEqualizerPreset
 import com.example.data.model.EqualizerBandsMode
 import com.example.ui.components.LiquidGlassCard
+import com.example.ui.components.NeoBrutalCard
+import com.example.ui.components.NeoBrutalIconButton
 import com.example.ui.components.VisualizerView
+import com.example.ui.theme.neoBrutal
 import com.example.ui.viewmodel.MainNavDestination
 import com.example.ui.viewmodel.SoniqViewModel
 import java.util.Locale
@@ -165,17 +168,18 @@ fun EqualizerScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(
+                NeoBrutalIconButton(
                     onClick = { viewModel.navigateTo(MainNavDestination.HOME) },
-                    modifier = Modifier.size(40.dp).testTag("eq_back_btn")
+                    size = 48.dp,
+                    modifier = Modifier.testTag("eq_back_btn")
                 ) {
                     Icon(
                         Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = "Back",
-                        tint = MaterialTheme.colorScheme.onSurface
+                        tint = MaterialTheme.neoBrutal.textPrimary
                     )
                 }
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(10.dp))
                 Column {
                     Text(
                         text = "Acoustic Equalizer",
@@ -271,31 +275,29 @@ fun EqualizerScreen(
         // Band Count Mode Tabs: 5 Bands | 10 Bands | 20 Bands
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             EqualizerBandsMode.values().forEach { mode ->
                 val isSelected = bandMode == mode
-                Box(
+                val neo = MaterialTheme.neoBrutal
+                NeoBrutalCard(
                     modifier = Modifier
                         .weight(1f)
-                        .height(38.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
-                        .border(
-                            0.75.dp,
-                            if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.15f),
-                            RoundedCornerShape(14.dp)
-                        )
-                        .clickable { viewModel.setEqBandsMode(mode) },
-                    contentAlignment = Alignment.Center
+                        .height(42.dp),
+                    backgroundColor = if (isSelected) neo.pink else neo.card,
+                    cornerRadius = 14.dp,
+                    shadowOffsetX = 2.dp,
+                    shadowOffsetY = 3.dp,
+                    onClick = { viewModel.setEqBandsMode(mode) }
                 ) {
                     Text(
                         text = mode.displayName,
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.ExtraBold,
                             fontSize = 12.sp
                         ),
-                        color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                        color = if (isSelected) neo.onPink else neo.textPrimary,
+                        modifier = Modifier.align(Alignment.Center)
                     )
                 }
             }
@@ -464,28 +466,33 @@ fun EqualizerScreen(
                     colors = SliderDefaults.colors(thumbColor = MaterialTheme.colorScheme.primary, activeTrackColor = MaterialTheme.colorScheme.primary)
                 )
 
+                val neo = MaterialTheme.neoBrutal
                 // Treble Boost (0 to 1000)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("Treble Clarity", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
-                    Text("${playerSettings.trebleBoostStrength / 10}%", fontWeight = FontWeight.Bold, color = Color(0xFF00D2FF))
+                    Text(
+                        "${playerSettings.trebleBoostStrength / 10}%",
+                        fontWeight = FontWeight.Bold,
+                        color = if (neo.isDark) neo.cyan else Color(0xFF007A82)
+                    )
                 }
                 Slider(
                     value = playerSettings.trebleBoostStrength.toFloat(),
                     onValueChange = { viewModel.setTrebleBoost(it.toInt()) },
                     valueRange = 0f..1000f,
-                    colors = SliderDefaults.colors(thumbColor = Color(0xFF00D2FF), activeTrackColor = Color(0xFF00D2FF))
+                    colors = SliderDefaults.colors(thumbColor = neo.cyan, activeTrackColor = neo.cyan)
                 )
 
                 // Bass Boost (0 to 1000)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("Bass Boost", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
-                    Text("${playbackState.bassBoostStrength / 10}%", fontWeight = FontWeight.Bold, color = Color(0xFFFF2A85))
+                    Text("${playbackState.bassBoostStrength / 10}%", fontWeight = FontWeight.Bold, color = neo.pink)
                 }
                 Slider(
                     value = playbackState.bassBoostStrength.toFloat(),
                     onValueChange = { viewModel.setBassBoost(it.toInt()) },
                     valueRange = 0f..1000f,
-                    colors = SliderDefaults.colors(thumbColor = Color(0xFFFF2A85), activeTrackColor = Color(0xFFFF2A85))
+                    colors = SliderDefaults.colors(thumbColor = neo.pink, activeTrackColor = neo.pink)
                 )
 
                 // Stereo Balance (-1.0 to +1.0)
@@ -497,13 +504,17 @@ fun EqualizerScreen(
                         bal > 0.05f -> "Right ${(bal * 100).toInt()}%"
                         else -> "Center"
                     }
-                    Text(label, fontWeight = FontWeight.Bold, color = Color(0xFF00F5A0))
+                    Text(
+                        label,
+                        fontWeight = FontWeight.Bold,
+                        color = if (neo.isDark) Color(0xFF00F5A0) else Color(0xFF047857)
+                    )
                 }
                 Slider(
                     value = playerSettings.stereoBalance,
                     onValueChange = { viewModel.setStereoBalance(it) },
                     valueRange = -1.0f..1.0f,
-                    colors = SliderDefaults.colors(thumbColor = Color(0xFF00F5A0), activeTrackColor = Color(0xFF00F5A0))
+                    colors = SliderDefaults.colors(thumbColor = Color(0xFF00B87C), activeTrackColor = Color(0xFF00B87C))
                 )
             }
         }

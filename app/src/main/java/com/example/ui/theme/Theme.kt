@@ -5,176 +5,206 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import com.example.data.model.UiInterfaceStyle
 
 data class CustomThemeConfig(
     val uiInterfaceStyle: UiInterfaceStyle = UiInterfaceStyle.IOS_26,
-    val accent: AccentColorTheme = AccentColorTheme.ELECTRIC_BLUE,
-    val backgroundMode: BackgroundThemeMode = BackgroundThemeMode.AMOLED_BLACK,
-    val customAccentHex: String = "#00D2FF",
-    val customBgHex: String = "#05070E",
+    val themePalette: ThemePaletteOption = ThemePaletteOption.CLASSIC_80S_VOX,
+    val accent: AccentColorTheme = AccentColorTheme.PINK,
+    val backgroundMode: BackgroundThemeMode = BackgroundThemeMode.LIGHT,
+    val customAccentHex: String = "#F00078",
+    val customBgHex: String = "#F7F7F7",
     val glassTransparency: Float = 0.25f,
     val blurIntensity: Float = 24f
 )
 
+@Immutable
+data class NeoBrutalColors(
+    val background: Color = NeoBrutalBg,
+    val card: Color = NeoBrutalCard,
+    val textPrimary: Color = NeoBrutalTextPrimary,
+    val textSecondary: Color = NeoBrutalTextSecondary,
+    val border: Color = NeoBrutalBorder,
+    val shadow: Color = NeoBrutalBorder,
+    val pink: Color = NeoBrutalPink,
+    val yellow: Color = NeoBrutalYellow,
+    val cyan: Color = NeoBrutalCyan,
+    val seekTrack: Color = NeoBrutalSeekTrack,
+    val onPink: Color = Color.White,
+    val onYellow: Color = Color(0xFF111111),
+    val onCyan: Color = Color(0xFF111111),
+    val isDark: Boolean = false
+)
+
 val LocalThemeConfig = staticCompositionLocalOf { CustomThemeConfig() }
+val LocalNeoBrutalColors = staticCompositionLocalOf { NeoBrutalColors() }
+
+val MaterialTheme.neoBrutal: NeoBrutalColors
+    @Composable
+    get() = LocalNeoBrutalColors.current
 
 @Composable
 fun SoniqTheme(
     themeConfig: CustomThemeConfig = CustomThemeConfig(),
     content: @Composable () -> Unit
 ) {
-    val isLight = themeConfig.backgroundMode == BackgroundThemeMode.LIGHT ||
-            themeConfig.backgroundMode == BackgroundThemeMode.PURE_WHITE
-    val isMaterial3 = themeConfig.uiInterfaceStyle == UiInterfaceStyle.MATERIAL_3
-
-    val primaryAccent = if (themeConfig.accent == AccentColorTheme.CUSTOM) {
-        try {
-            Color(android.graphics.Color.parseColor(themeConfig.customAccentHex))
-        } catch (_: Exception) {
-            themeConfig.accent.primary
+    val palette = themeConfig.themePalette
+    val isDark = when (themeConfig.backgroundMode) {
+        BackgroundThemeMode.AMOLED_BLACK,
+        BackgroundThemeMode.DARK,
+        BackgroundThemeMode.MIDNIGHT_BLUE,
+        BackgroundThemeMode.PURPLE -> true
+        BackgroundThemeMode.LIGHT,
+        BackgroundThemeMode.PURE_WHITE -> palette.isDarkPalette
+        BackgroundThemeMode.CUSTOM_THEME -> {
+            val parsed = try {
+                Color(android.graphics.Color.parseColor(themeConfig.customBgHex))
+            } catch (_: Exception) {
+                palette.background
+            }
+            parsed.luminance() < 0.45f
         }
-    } else {
-        themeConfig.accent.primary
     }
 
-    val secondaryAccent = if (themeConfig.accent == AccentColorTheme.CUSTOM) {
-        primaryAccent.copy(alpha = 0.75f)
-    } else {
-        themeConfig.accent.secondary
-    }
-
-    val onPrimaryColor = if (primaryAccent.luminance() > 0.55f) Color(0xFF0A0D14) else Color.White
-
-    val baseBg = when (themeConfig.backgroundMode) {
-        BackgroundThemeMode.AMOLED_BLACK -> if (isMaterial3) Color(0xFF0E1014) else AmoledBackground
-        BackgroundThemeMode.DARK -> if (isMaterial3) Color(0xFF121318) else DarkBackground
-        BackgroundThemeMode.MIDNIGHT_BLUE -> MidnightBlueBackground
-        BackgroundThemeMode.PURPLE -> PurpleBackground
-        BackgroundThemeMode.LIGHT -> if (isMaterial3) Color(0xFFF8F9FD) else LightBackground
-        BackgroundThemeMode.PURE_WHITE -> PureWhiteBackground
+    val effectiveBg = when (themeConfig.backgroundMode) {
         BackgroundThemeMode.CUSTOM_THEME -> {
             try {
                 Color(android.graphics.Color.parseColor(themeConfig.customBgHex))
             } catch (_: Exception) {
-                DarkBackground
+                palette.background
             }
         }
+        BackgroundThemeMode.AMOLED_BLACK -> if (palette.isDarkPalette) palette.background else Color(0xFF0E0E14)
+        BackgroundThemeMode.DARK -> if (palette.isDarkPalette) palette.background else Color(0xFF14141C)
+        BackgroundThemeMode.MIDNIGHT_BLUE -> Color(0xFF0D1321)
+        BackgroundThemeMode.PURPLE -> Color(0xFF160E24)
+        BackgroundThemeMode.PURE_WHITE -> Color(0xFFFFFFFF)
+        BackgroundThemeMode.LIGHT -> palette.background
     }
 
-    val bg = if (isMaterial3 && themeConfig.backgroundMode != BackgroundThemeMode.PURE_WHITE) {
-        lerp(baseBg, primaryAccent, if (isLight) 0.03f else 0.04f)
-    } else {
-        baseBg
-    }
+    val effectiveCard = if (isDark && !palette.isDarkPalette) Color(0xFF1B1B24) else palette.card
+    val effectiveTextPrimary = if (isDark && !palette.isDarkPalette) Color(0xFFF7F7F7) else palette.textPrimary
+    val effectiveTextSecondary = if (isDark && !palette.isDarkPalette) Color(0xFFA0A4B4) else palette.textSecondary
+    val effectiveBorder = if (isDark && !palette.isDarkPalette) Color(0xFFF2F2F7) else palette.border
+    val effectiveShadow = if (isDark) Color(0xFF000000) else palette.shadow
 
-    val surface = if (isMaterial3) {
-        lerp(if (isLight) Color(0xFFFBFCFF) else Color(0xFF13151B), primaryAccent, if (isLight) 0.03f else 0.05f)
-    } else {
-        when (themeConfig.backgroundMode) {
-            BackgroundThemeMode.AMOLED_BLACK -> Color(0xFF09090B)
-            BackgroundThemeMode.DARK -> DarkSurface
-            BackgroundThemeMode.MIDNIGHT_BLUE -> Color(0xFF0B1428)
-            BackgroundThemeMode.PURPLE -> Color(0xFF180D2E)
-            BackgroundThemeMode.LIGHT -> LightSurface
-            BackgroundThemeMode.PURE_WHITE -> Color(0xFFF8FAFC)
-            BackgroundThemeMode.CUSTOM_THEME -> Color(0xFF111726)
+    val effectivePink = if (themeConfig.accent == AccentColorTheme.CUSTOM) {
+        try {
+            Color(android.graphics.Color.parseColor(themeConfig.customAccentHex))
+        } catch (_: Exception) {
+            palette.pink
         }
-    }
-
-    val surfaceVariant = if (isMaterial3) {
-        lerp(if (isLight) Color(0xFFE7EAF4) else Color(0xFF21242E), primaryAccent, if (isLight) 0.08f else 0.10f)
     } else {
-        when (themeConfig.backgroundMode) {
-            BackgroundThemeMode.AMOLED_BLACK -> Color(0xFF18181B)
-            BackgroundThemeMode.DARK -> DarkSurfaceVariant
-            BackgroundThemeMode.MIDNIGHT_BLUE -> Color(0xFF121E3B)
-            BackgroundThemeMode.PURPLE -> Color(0xFF241444)
-            BackgroundThemeMode.LIGHT -> LightSurfaceVariant
-            BackgroundThemeMode.PURE_WHITE -> Color(0xFFF1F5F9)
-            BackgroundThemeMode.CUSTOM_THEME -> Color(0xFF1A2338)
-        }
+        palette.pink
     }
 
-    val colorScheme = if (isLight) {
-        val m3Primary = if (isMaterial3 && primaryAccent.luminance() > 0.72f) Color(0xFF0B57D0) else primaryAccent
-        val primaryContainer = lerp(Color.White, m3Primary, 0.22f)
-        val onPrimaryContainer = lerp(Color(0xFF08101C), m3Primary, 0.25f)
-        val secondaryContainer = lerp(Color(0xFFF0F4FA), m3Primary, 0.16f)
-        val onSecondaryContainer = lerp(Color(0xFF101828), m3Primary, 0.22f)
+    val onPinkColor = if (effectivePink.luminance() > 0.62f) Color(0xFF111111) else Color.White
+    val onYellowColor = if (palette.yellow.luminance() > 0.42f) Color(0xFF111111) else Color.White
+    val onCyanColor = if (palette.cyan.luminance() > 0.42f) Color(0xFF111111) else Color.White
+
+    val neoBrutalColors = remember(
+        effectiveBg,
+        effectiveCard,
+        effectiveTextPrimary,
+        effectiveTextSecondary,
+        effectiveBorder,
+        effectiveShadow,
+        effectivePink,
+        palette.yellow,
+        palette.cyan,
+        isDark
+    ) {
+        NeoBrutalColors(
+            background = effectiveBg,
+            card = effectiveCard,
+            textPrimary = effectiveTextPrimary,
+            textSecondary = effectiveTextSecondary,
+            border = effectiveBorder,
+            shadow = effectiveShadow,
+            pink = effectivePink,
+            yellow = palette.yellow,
+            cyan = palette.cyan,
+            seekTrack = if (isDark) Color(0xFF393646) else Color(0xFF4A4656),
+            onPink = onPinkColor,
+            onYellow = onYellowColor,
+            onCyan = onCyanColor,
+            isDark = isDark
+        )
+    }
+
+    val colorScheme = if (!isDark) {
         lightColorScheme(
-            primary = m3Primary,
-            onPrimary = if (m3Primary.luminance() > 0.55f) Color(0xFF0A0D14) else Color.White,
-            primaryContainer = primaryContainer,
-            onPrimaryContainer = onPrimaryContainer,
-            secondary = secondaryAccent,
-            onSecondary = Color.White,
-            secondaryContainer = secondaryContainer,
-            onSecondaryContainer = onSecondaryContainer,
-            background = bg,
-            onBackground = Color(0xFF141820),
-            surface = surface,
-            onSurface = Color(0xFF141820),
-            surfaceVariant = surfaceVariant,
-            onSurfaceVariant = Color(0xFF475467),
-            surfaceContainerLowest = Color.White,
-            surfaceContainerLow = lerp(Color(0xFFF5F7FC), m3Primary, 0.04f),
-            surfaceContainer = lerp(Color(0xFFEEF2F9), m3Primary, 0.07f),
-            surfaceContainerHigh = lerp(Color(0xFFE6ECF6), m3Primary, 0.10f),
-            surfaceContainerHighest = lerp(Color(0xFFDDE5F2), m3Primary, 0.13f),
-            outline = Color(0xFF79747E),
-            outlineVariant = lerp(Color(0xFFD0D5DD), m3Primary, 0.12f)
+            primary = effectivePink,
+            onPrimary = onPinkColor,
+            primaryContainer = palette.yellow,
+            onPrimaryContainer = onYellowColor,
+            secondary = palette.cyan,
+            onSecondary = onCyanColor,
+            secondaryContainer = Color(0xFFEDEDED),
+            onSecondaryContainer = effectiveTextPrimary,
+            tertiary = palette.yellow,
+            onTertiary = onYellowColor,
+            background = effectiveBg,
+            onBackground = effectiveTextPrimary,
+            surface = effectiveCard,
+            onSurface = effectiveTextPrimary,
+            surfaceVariant = Color(0xFFEDEDEF),
+            onSurfaceVariant = effectiveTextSecondary,
+            surfaceContainerLowest = effectiveCard,
+            surfaceContainerLow = effectiveCard,
+            surfaceContainer = effectiveCard,
+            surfaceContainerHigh = effectiveCard,
+            surfaceContainerHighest = Color(0xFFEBEBED),
+            outline = effectiveBorder,
+            outlineVariant = effectiveBorder
         )
     } else {
-        val m3Primary = if (isMaterial3) lerp(primaryAccent, Color.White, 0.18f) else primaryAccent
-        val primaryContainer = lerp(Color(0xFF151924), primaryAccent, 0.34f)
-        val onPrimaryContainer = lerp(Color.White, primaryAccent, 0.18f)
-        val secondaryContainer = lerp(Color(0xFF191D29), primaryAccent, 0.24f)
-        val onSecondaryContainer = lerp(Color(0xFFEAF0FA), primaryAccent, 0.15f)
         darkColorScheme(
-            primary = m3Primary,
-            onPrimary = onPrimaryColor,
-            primaryContainer = primaryContainer,
-            onPrimaryContainer = onPrimaryContainer,
-            secondary = secondaryAccent,
-            onSecondary = Color.Black,
-            secondaryContainer = secondaryContainer,
-            onSecondaryContainer = onSecondaryContainer,
-            background = bg,
-            onBackground = DarkTextPrimary,
-            surface = surface,
-            onSurface = DarkTextPrimary,
-            surfaceVariant = surfaceVariant,
-            onSurfaceVariant = Color(0xFFB8C0D0),
-            surfaceContainerLowest = Color(0xFF0A0C10),
-            surfaceContainerLow = lerp(Color(0xFF151820), primaryAccent, 0.04f),
-            surfaceContainer = lerp(Color(0xFF1A1E28), primaryAccent, 0.07f),
-            surfaceContainerHigh = lerp(Color(0xFF212633), primaryAccent, 0.10f),
-            surfaceContainerHighest = lerp(Color(0xFF292F3F), primaryAccent, 0.13f),
-            outline = Color(0xFF8E9199),
-            outlineVariant = lerp(Color(0xFF333846), primaryAccent, 0.14f)
+            primary = effectivePink,
+            onPrimary = onPinkColor,
+            primaryContainer = palette.yellow,
+            onPrimaryContainer = onYellowColor,
+            secondary = palette.cyan,
+            onSecondary = onCyanColor,
+            secondaryContainer = Color(0xFF282834),
+            onSecondaryContainer = effectiveTextPrimary,
+            tertiary = palette.yellow,
+            onTertiary = onYellowColor,
+            background = effectiveBg,
+            onBackground = effectiveTextPrimary,
+            surface = effectiveCard,
+            onSurface = effectiveTextPrimary,
+            surfaceVariant = Color(0xFF232330),
+            onSurfaceVariant = effectiveTextSecondary,
+            surfaceContainerLowest = effectiveBg,
+            surfaceContainerLow = effectiveCard,
+            surfaceContainer = effectiveCard,
+            surfaceContainerHigh = Color(0xFF232330),
+            surfaceContainerHighest = Color(0xFF2C2C3C),
+            outline = effectiveBorder,
+            outlineVariant = effectiveBorder
         )
     }
 
-    val liquidGlassTheme = remember(themeConfig, primaryAccent, secondaryAccent, bg) {
+    val liquidGlassTheme = remember(themeConfig, effectivePink, palette.cyan, effectiveBg, isDark) {
         LiquidGlassTheme(
             blur = LiquidGlassBlur(regular = themeConfig.blurIntensity.dp),
             translucency = LiquidGlassTranslucency(standard = themeConfig.glassTransparency),
             specular = LiquidGlassSpecular(),
             gradients = LiquidGlassGradients(
-                primaryAccent = primaryAccent,
-                secondaryAccent = secondaryAccent,
-                backgroundBase = bg
+                primaryAccent = effectivePink,
+                secondaryAccent = palette.cyan,
+                backgroundBase = effectiveBg
             ),
             accent = themeConfig.accent,
             backgroundMode = themeConfig.backgroundMode,
-            isDark = !isLight,
+            isDark = isDark,
             userTransparencyLevel = themeConfig.glassTransparency,
             userBlurRadius = themeConfig.blurIntensity.dp,
             uiInterfaceStyle = themeConfig.uiInterfaceStyle
@@ -183,6 +213,7 @@ fun SoniqTheme(
 
     CompositionLocalProvider(
         LocalThemeConfig provides themeConfig,
+        LocalNeoBrutalColors provides neoBrutalColors,
         LocalLiquidGlassTheme provides liquidGlassTheme
     ) {
         MaterialTheme(

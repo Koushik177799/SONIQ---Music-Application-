@@ -39,12 +39,16 @@ import com.example.ui.screens.library.PlaylistDetailScreen
 import com.example.ui.screens.player.FullPlayerScreen
 import com.example.ui.screens.player.QueueSheet
 import com.example.ui.screens.search.SearchScreen
+import com.example.ui.screens.scanner.DuplicateSongsScreen
+import com.example.ui.screens.scanner.ExcludedFilesScreen
+import com.example.ui.screens.scanner.SmartScannerSettingsScreen
 import com.example.ui.screens.settings.SettingsScreen
 import com.example.data.model.UiInterfaceStyle
 import com.example.ui.theme.BackgroundThemeMode
 import com.example.ui.theme.CustomThemeConfig
 import com.example.ui.theme.SoniqTheme
 import com.example.ui.viewmodel.MainNavDestination
+import com.example.ui.viewmodel.SoniqSubScreen
 import com.example.ui.viewmodel.SoniqViewModel
 import com.example.util.configureAppCheck
 
@@ -86,6 +90,7 @@ class MainActivity : ComponentActivity() {
 
             val playerSettings by viewModel.playerSettings.collectAsState()
             val currentDestination by viewModel.currentDestination.collectAsState()
+            val activeSubScreen by viewModel.activeSubScreen.collectAsState()
             val selectedPlaylist by viewModel.selectedPlaylist.collectAsState()
             val isFullPlayerOpen by viewModel.isFullPlayerOpen.collectAsState()
             val isQueueOpen by viewModel.isQueueOpen.collectAsState()
@@ -95,6 +100,7 @@ class MainActivity : ComponentActivity() {
 
             val themeConfig = CustomThemeConfig(
                 uiInterfaceStyle = playerSettings.uiInterfaceStyle,
+                themePalette = playerSettings.themePalette,
                 accent = playerSettings.accentTheme,
                 backgroundMode = playerSettings.bgTheme,
                 customAccentHex = playerSettings.customAccentHex,
@@ -104,19 +110,28 @@ class MainActivity : ComponentActivity() {
             )
 
             // BackHandler logic for smooth gesture navigation
-            BackHandler(enabled = isSleepTimerOpen || isDynamicIslandExpanded || isQueueOpen || isFullPlayerOpen || selectedPlaylist != null || currentDestination != MainNavDestination.HOME) {
+            BackHandler(
+                enabled = isSleepTimerOpen ||
+                    isDynamicIslandExpanded ||
+                    isQueueOpen ||
+                    isFullPlayerOpen ||
+                    activeSubScreen != null ||
+                    selectedPlaylist != null ||
+                    currentDestination != MainNavDestination.HOME
+            ) {
                 when {
                     isSleepTimerOpen -> viewModel.closeSleepTimerSheet()
                     isDynamicIslandExpanded -> viewModel.setDynamicIslandExpanded(false)
                     isQueueOpen -> viewModel.closeQueueSheet()
                     isFullPlayerOpen -> viewModel.closeFullPlayer()
+                    activeSubScreen != null -> viewModel.closeSubScreen()
                     selectedPlaylist != null -> viewModel.selectPlaylist(null)
                     currentDestination != MainNavDestination.HOME -> viewModel.navigateTo(MainNavDestination.HOME)
                 }
             }
 
             SoniqTheme(themeConfig = themeConfig) {
-                // Liquid Aurora Animated Background
+                // Neo-Brutalist Theme Surface Background
                 AnimatedLiquidAuroraBackground(
                     enabled = playerSettings.isGradientBgEnabled,
                     isDark = playerSettings.isDarkMode,
@@ -128,9 +143,7 @@ class MainActivity : ComponentActivity() {
                         Scaffold(
                             containerColor = Color.Transparent,
                             bottomBar = {
-                                Column(
-                                    modifier = Modifier.align(Alignment.BottomCenter)
-                                ) {
+                                Column {
                                     MiniPlayer(
                                         playbackState = playbackState,
                                         onExpandPlayer = { viewModel.openFullPlayer() },
@@ -144,7 +157,9 @@ class MainActivity : ComponentActivity() {
                                         currentDestination = currentDestination,
                                         onNavigate = { viewModel.navigateTo(it) },
                                         accentColor = playerSettings.accentTheme.primary,
-                                        navBarStyle = playerSettings.navBarStyle
+                                        navBarStyle = playerSettings.navBarStyle,
+                                        tabOrder = playerSettings.navTabOrder,
+                                        hiddenTabs = playerSettings.hiddenNavTabs
                                     )
                                 }
                             }
@@ -154,20 +169,42 @@ class MainActivity : ComponentActivity() {
                                     .fillMaxSize()
                                     .padding(innerPadding)
                             ) {
+                                val subScreen = activeSubScreen
                                 val playlist = selectedPlaylist
-                                if (playlist != null) {
-                                    PlaylistDetailScreen(
-                                        playlist = playlist,
-                                        viewModel = viewModel,
-                                        onBack = { viewModel.selectPlaylist(null) }
-                                    )
-                                } else {
-                                    when (currentDestination) {
-                                        MainNavDestination.HOME -> HomeScreen(viewModel = viewModel)
-                                        MainNavDestination.LIBRARY -> LibraryScreen(viewModel = viewModel)
-                                        MainNavDestination.SEARCH -> SearchScreen(viewModel = viewModel)
-                                        MainNavDestination.SETTINGS -> SettingsScreen(viewModel = viewModel)
-                                        MainNavDestination.EQUALIZER -> EqualizerScreen(viewModel = viewModel)
+                                when {
+                                    subScreen == SoniqSubScreen.SMART_SCANNER_SETTINGS -> {
+                                        SmartScannerSettingsScreen(
+                                            viewModel = viewModel,
+                                            onBack = { viewModel.closeSubScreen() }
+                                        )
+                                    }
+                                    subScreen == SoniqSubScreen.DUPLICATE_SONGS -> {
+                                        DuplicateSongsScreen(
+                                            viewModel = viewModel,
+                                            onBack = { viewModel.closeSubScreen() }
+                                        )
+                                    }
+                                    subScreen == SoniqSubScreen.EXCLUDED_FILES -> {
+                                        ExcludedFilesScreen(
+                                            viewModel = viewModel,
+                                            onBack = { viewModel.closeSubScreen() }
+                                        )
+                                    }
+                                    playlist != null -> {
+                                        PlaylistDetailScreen(
+                                            playlist = playlist,
+                                            viewModel = viewModel,
+                                            onBack = { viewModel.selectPlaylist(null) }
+                                        )
+                                    }
+                                    else -> {
+                                        when (currentDestination) {
+                                            MainNavDestination.HOME -> HomeScreen(viewModel = viewModel)
+                                            MainNavDestination.LIBRARY -> LibraryScreen(viewModel = viewModel)
+                                            MainNavDestination.SEARCH -> SearchScreen(viewModel = viewModel)
+                                            MainNavDestination.SETTINGS -> SettingsScreen(viewModel = viewModel)
+                                            MainNavDestination.EQUALIZER -> EqualizerScreen(viewModel = viewModel)
+                                        }
                                     }
                                 }
                             }

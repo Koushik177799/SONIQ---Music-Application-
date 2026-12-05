@@ -10,21 +10,25 @@ import com.example.data.model.LyricsAlignment
 import com.example.data.model.LyricsCustomizationSettings
 import com.example.data.model.LyricsFontWeight
 import com.example.data.model.LyricsHighlightColor
+import com.example.data.model.NavTabId
 import com.example.data.model.NavigationBarStyle
 import com.example.data.model.PlayerLayout
 import com.example.data.model.PlayerSettings
+import com.example.data.model.SmartScannerSettings
 import com.example.data.model.UiInterfaceStyle
 import com.example.data.model.VisualizerType
 import com.example.ui.theme.AccentColorTheme
 import com.example.ui.theme.BackgroundThemeMode
+import com.example.ui.theme.ThemePaletteOption
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
  * Robust, permanent local settings persistence for SONIQ.
  *
- * Ensures all preferences (Dark/Light mode, Themes, Accent colours, App Icons,
- * Audio Engine settings, Lyrics configuration, and Listening stats) are preserved
- * across app restarts, reboots, and updates.
+ * Ensures all preferences (Theme Palettes, Nav Tab order/visibility, Dark/Light mode,
+ * App Icons, Audio Engine settings, Lyrics configuration, Smart Music Scanner rules,
+ * and Listening stats) are preserved across app restarts, reboots, and updates.
  */
 class SettingsRepository(context: Context) {
 
@@ -44,13 +48,17 @@ class SettingsRepository(context: Context) {
                 UiInterfaceStyle.valueOf(json.optString("uiInterfaceStyle", UiInterfaceStyle.IOS_26.name))
             } catch (_: Exception) { UiInterfaceStyle.IOS_26 }
 
+            val themePalette = try {
+                ThemePaletteOption.valueOf(json.optString("themePalette", ThemePaletteOption.CLASSIC_80S_VOX.name))
+            } catch (_: Exception) { ThemePaletteOption.CLASSIC_80S_VOX }
+
             val bgTheme = try {
-                BackgroundThemeMode.valueOf(json.optString("bgTheme", BackgroundThemeMode.AMOLED_BLACK.name))
-            } catch (_: Exception) { BackgroundThemeMode.AMOLED_BLACK }
+                BackgroundThemeMode.valueOf(json.optString("bgTheme", BackgroundThemeMode.LIGHT.name))
+            } catch (_: Exception) { BackgroundThemeMode.LIGHT }
 
             val accentTheme = try {
-                AccentColorTheme.valueOf(json.optString("accentTheme", AccentColorTheme.ELECTRIC_BLUE.name))
-            } catch (_: Exception) { AccentColorTheme.ELECTRIC_BLUE }
+                AccentColorTheme.valueOf(json.optString("accentTheme", AccentColorTheme.PINK.name))
+            } catch (_: Exception) { AccentColorTheme.PINK }
 
             val appIcon = try {
                 CustomAppIcon.valueOf(json.optString("appIcon", CustomAppIcon.ORIGINAL_SONIQ.name))
@@ -76,6 +84,23 @@ class SettingsRepository(context: Context) {
                 VisualizerType.valueOf(json.optString("visualizerType", VisualizerType.SPECTRUM_BARS.name))
             } catch (_: Exception) { VisualizerType.SPECTRUM_BARS }
 
+            // Navigation tab customization
+            val validTabs = NavTabId.entries.map { it.name }.toSet()
+            val navOrderArr = json.optJSONArray("navTabOrder")
+            val parsedOrder = if (navOrderArr != null) {
+                List(navOrderArr.length()) { navOrderArr.optString(it) }
+                    .filter { it in validTabs }
+                    .distinct()
+            } else emptyList()
+            val finalNavOrder = (parsedOrder + validTabs.filterNot { it in parsedOrder })
+
+            val hiddenTabsArr = json.optJSONArray("hiddenNavTabs")
+            val parsedHidden = if (hiddenTabsArr != null) {
+                List(hiddenTabsArr.length()) { hiddenTabsArr.optString(it) }
+                    .filter { it in validTabs && it != NavTabId.SETTINGS.name }
+                    .toSet()
+            } else emptySet()
+
             // Lyrics Settings
             val lyricsJson = json.optJSONObject("lyricsSettings")
             val lyricsSettings = if (lyricsJson != null) {
@@ -88,16 +113,18 @@ class SettingsRepository(context: Context) {
                 } catch (_: Exception) { LyricsFontWeight.BOLD }
 
                 val highlight = try {
-                    LyricsHighlightColor.valueOf(lyricsJson.optString("highlightColor", LyricsHighlightColor.ELECTRIC_BLUE.name))
-                } catch (_: Exception) { LyricsHighlightColor.ELECTRIC_BLUE }
+                    LyricsHighlightColor.valueOf(lyricsJson.optString("highlightColor", LyricsHighlightColor.HOT_PINK.name))
+                } catch (_: Exception) { LyricsHighlightColor.HOT_PINK }
 
                 LyricsCustomizationSettings(
                     fontSizeSp = lyricsJson.optDouble("fontSizeSp", 24.0).toFloat(),
                     alignment = align,
                     fontWeight = weight,
                     glowIntensity = lyricsJson.optDouble("glowIntensity", 0.85).toFloat(),
+                    inactiveBlurDp = lyricsJson.optDouble("inactiveBlurDp", 0.0).toFloat(),
                     highlightColor = highlight,
-                    isWordByWordKaraokeEnabled = lyricsJson.optBoolean("isWordByWordKaraokeEnabled", true)
+                    isWordByWordKaraokeEnabled = lyricsJson.optBoolean("isWordByWordKaraokeEnabled", false),
+                    showTranslation = lyricsJson.optBoolean("showTranslation", false)
                 )
             } else {
                 LyricsCustomizationSettings()
@@ -114,12 +141,47 @@ class SettingsRepository(context: Context) {
                 }
             }
 
+            // Smart Scanner Settings
+            val scannerJson = json.optJSONObject("smartScannerSettings")
+            val smartScannerSettings = if (scannerJson != null) {
+                val includedArr = scannerJson.optJSONArray("includedFolderPaths")
+                val includedList = if (includedArr != null) {
+                    List(includedArr.length()) { idx -> includedArr.optString(idx) }.filter { it.isNotBlank() }
+                } else emptyList()
+
+                val excludedArr = scannerJson.optJSONArray("excludedFolderPaths")
+                val excludedList = if (excludedArr != null) {
+                    List(excludedArr.length()) { idx -> excludedArr.optString(idx) }.filter { it.isNotBlank() }
+                } else emptyList()
+
+                SmartScannerSettings(
+                    isSmartScannerEnabled = scannerJson.optBoolean("isSmartScannerEnabled", true),
+                    scanMusicOnly = scannerJson.optBoolean("scanMusicOnly", true),
+                    excludeRingtones = scannerJson.optBoolean("excludeRingtones", true),
+                    excludeNotifications = scannerJson.optBoolean("excludeNotifications", true),
+                    excludeAlarms = scannerJson.optBoolean("excludeAlarms", true),
+                    excludeSystemSounds = scannerJson.optBoolean("excludeSystemSounds", true),
+                    excludeVoiceRecordings = scannerJson.optBoolean("excludeVoiceRecordings", true),
+                    excludePodcasts = scannerJson.optBoolean("excludePodcasts", false),
+                    excludeAudiobooks = scannerJson.optBoolean("excludeAudiobooks", true),
+                    excludeShortClips = scannerJson.optBoolean("excludeShortClips", true),
+                    excludeDuplicates = scannerJson.optBoolean("excludeDuplicates", false),
+                    minDurationSeconds = scannerJson.optInt("minDurationSeconds", 20).coerceAtLeast(0),
+                    maxDurationSeconds = scannerJson.optInt("maxDurationSeconds", 0).coerceAtLeast(0),
+                    includedFolderPaths = includedList,
+                    excludedFolderPaths = excludedList
+                )
+            } else {
+                SmartScannerSettings()
+            }
+
             PlayerSettings(
                 uiInterfaceStyle = uiInterfaceStyle,
+                themePalette = themePalette,
                 bgTheme = bgTheme,
                 accentTheme = accentTheme,
-                customAccentHex = json.optString("customAccentHex", "#00D2FF"),
-                customBgHex = json.optString("customBgHex", "#05070E"),
+                customAccentHex = json.optString("customAccentHex", "#F00078"),
+                customBgHex = json.optString("customBgHex", "#F7F7F7"),
                 appIcon = appIcon,
                 crossfadeSeconds = json.optInt("crossfadeSeconds", 3),
                 isGaplessEnabled = json.optBoolean("isGaplessEnabled", true),
@@ -136,16 +198,19 @@ class SettingsRepository(context: Context) {
                 artworkStyle = artworkStyle,
                 playerLayout = playerLayout,
                 navBarStyle = navBarStyle,
+                navTabOrder = finalNavOrder,
+                hiddenNavTabs = parsedHidden,
                 visualizerType = visualizerType,
-                isDarkMode = json.optBoolean("isDarkMode", true),
+                isDarkMode = json.optBoolean("isDarkMode", false),
                 glassTransparency = json.optDouble("glassTransparency", 0.25).toFloat(),
                 blurIntensity = json.optDouble("blurIntensity", 25.0).toFloat(),
                 animationIntensity = json.optDouble("animationIntensity", 1.0).toFloat(),
                 isAnimationsEnabled = json.optBoolean("isAnimationsEnabled", true),
                 isGradientBgEnabled = json.optBoolean("isGradientBgEnabled", true),
                 isBlurredBackgroundEnabled = json.optBoolean("isBlurredBackgroundEnabled", true),
-                isDynamicIslandEnabled = json.optBoolean("isDynamicIslandEnabled", true),
-                autoExpandDynamicIsland = json.optBoolean("autoExpandDynamicIsland", false)
+                isDynamicIslandEnabled = json.optBoolean("isDynamicIslandEnabled", false),
+                autoExpandDynamicIsland = json.optBoolean("autoExpandDynamicIsland", false),
+                smartScannerSettings = smartScannerSettings
             )
         } catch (_: Exception) {
             PlayerSettings()
@@ -156,6 +221,7 @@ class SettingsRepository(context: Context) {
         try {
             val json = JSONObject().apply {
                 put("uiInterfaceStyle", settings.uiInterfaceStyle.name)
+                put("themePalette", settings.themePalette.name)
                 put("bgTheme", settings.bgTheme.name)
                 put("accentTheme", settings.accentTheme.name)
                 put("customAccentHex", settings.customAccentHex)
@@ -174,6 +240,8 @@ class SettingsRepository(context: Context) {
                 put("artworkStyle", settings.artworkStyle.name)
                 put("playerLayout", settings.playerLayout.name)
                 put("navBarStyle", settings.navBarStyle.name)
+                put("navTabOrder", JSONArray(settings.navTabOrder))
+                put("hiddenNavTabs", JSONArray(settings.hiddenNavTabs.toList()))
                 put("visualizerType", settings.visualizerType.name)
                 put("isDarkMode", settings.isDarkMode)
                 put("glassTransparency", settings.glassTransparency.toDouble())
@@ -190,14 +258,36 @@ class SettingsRepository(context: Context) {
                     put("alignment", settings.lyricsSettings.alignment.name)
                     put("fontWeight", settings.lyricsSettings.fontWeight.name)
                     put("glowIntensity", settings.lyricsSettings.glowIntensity.toDouble())
+                    put("inactiveBlurDp", settings.lyricsSettings.inactiveBlurDp.toDouble())
                     put("highlightColor", settings.lyricsSettings.highlightColor.name)
                     put("isWordByWordKaraokeEnabled", settings.lyricsSettings.isWordByWordKaraokeEnabled)
+                    put("showTranslation", settings.lyricsSettings.showTranslation)
                 }
                 put("lyricsSettings", lyricsJson)
 
                 val offsetsJson = JSONObject()
                 settings.songLyricsOffsets.forEach { (k, v) -> offsetsJson.put(k, v) }
                 put("songLyricsOffsets", offsetsJson)
+
+                val scanner = settings.smartScannerSettings
+                val scannerJson = JSONObject().apply {
+                    put("isSmartScannerEnabled", scanner.isSmartScannerEnabled)
+                    put("scanMusicOnly", scanner.scanMusicOnly)
+                    put("excludeRingtones", scanner.excludeRingtones)
+                    put("excludeNotifications", scanner.excludeNotifications)
+                    put("excludeAlarms", scanner.excludeAlarms)
+                    put("excludeSystemSounds", scanner.excludeSystemSounds)
+                    put("excludeVoiceRecordings", scanner.excludeVoiceRecordings)
+                    put("excludePodcasts", scanner.excludePodcasts)
+                    put("excludeAudiobooks", scanner.excludeAudiobooks)
+                    put("excludeShortClips", scanner.excludeShortClips)
+                    put("excludeDuplicates", scanner.excludeDuplicates)
+                    put("minDurationSeconds", scanner.minDurationSeconds)
+                    put("maxDurationSeconds", scanner.maxDurationSeconds)
+                    put("includedFolderPaths", JSONArray(scanner.includedFolderPaths))
+                    put("excludedFolderPaths", JSONArray(scanner.excludedFolderPaths))
+                }
+                put("smartScannerSettings", scannerJson)
             }
 
             prefs.edit().putString(KEY_SETTINGS_JSON, json.toString()).apply()

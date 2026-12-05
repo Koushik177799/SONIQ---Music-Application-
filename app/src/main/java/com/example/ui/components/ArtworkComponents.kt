@@ -117,54 +117,22 @@ fun SoniqArtworkPlaceholder(
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(12.dp),
     iconSize: Dp = 22.dp,
-    isDark: Boolean = true,
+    isDark: Boolean = false,
     primaryColor: Color = MaterialTheme.colorScheme.primary
 ) {
-    val bgBrush = if (isDark) {
-        Brush.linearGradient(
-            listOf(
-                Color(0xFF0F1528),
-                Color(0xFF161E38),
-                primaryColor.copy(alpha = 0.25f)
-            )
-        )
-    } else {
-        Brush.linearGradient(
-            listOf(
-                Color(0xFFE2E8F0),
-                Color(0xFFCBD5E1),
-                primaryColor.copy(alpha = 0.18f)
-            )
-        )
-    }
-
-    val borderBrush = if (isDark) {
-        Brush.verticalGradient(
-            listOf(
-                Color.White.copy(alpha = 0.28f),
-                primaryColor.copy(alpha = 0.35f)
-            )
-        )
-    } else {
-        Brush.verticalGradient(
-            listOf(
-                Color.White.copy(alpha = 0.90f),
-                Color(0x33000000)
-            )
-        )
-    }
+    val bgColor = if (isDark) Color(0xFF232332) else Color(0xFFF0F0F4)
+    val accent = if (isDark) Color(0xFFF00078) else Color(0xFF111111)
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(bgBrush, shape)
-            .border(1.dp, borderBrush, shape),
+            .background(bgColor, shape),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             imageVector = Icons.Default.MusicNote,
             contentDescription = "SONIQ Audio",
-            tint = primaryColor,
+            tint = accent.copy(alpha = 0.72f),
             modifier = Modifier.size(iconSize)
         )
     }
