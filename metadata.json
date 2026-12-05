@@ -1,0 +1,6 @@
+{
+  "name": "Soniq",
+  "description": "Ultra-premium 100% offline local music player featuring Liquid Glass UI, MediaStore & SAF audio library, Apple Music-inspired player, synchronized LRC & embedded lyrics, 10-band EQ, and full customization.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
