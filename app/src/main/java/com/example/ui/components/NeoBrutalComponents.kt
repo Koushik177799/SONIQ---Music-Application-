@@ -297,12 +297,21 @@ fun NeoBrutalColorWheelSwatch(
         }
 
         if (isSelected) {
-            Icon(
-                imageVector = Icons.Default.Check,
-                contentDescription = "${palette.displayName} selected",
-                tint = Color(0xFF111111),
-                modifier = Modifier.size(20.dp)
-            )
+            Box(
+                modifier = Modifier
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(neo.card)
+                    .border(1.5.dp, neo.border, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Check,
+                    contentDescription = "${palette.displayName} selected",
+                    tint = neo.textPrimary,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
         }
     }
 }

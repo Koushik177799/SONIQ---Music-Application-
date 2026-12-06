@@ -233,6 +233,9 @@ fun DuplicateSongsScreen(
     trackPendingDeleteConfirmation?.let { track ->
         AlertDialog(
             onDismissRequest = { trackPendingDeleteConfirmation = null },
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurface,
             title = { Text("Delete Audio File?", fontWeight = FontWeight.Bold) },
             text = {
                 Column {

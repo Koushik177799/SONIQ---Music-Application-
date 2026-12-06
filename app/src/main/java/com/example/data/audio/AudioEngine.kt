@@ -4,11 +4,16 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.media.audiofx.BassBoost
 import android.media.audiofx.Equalizer
 import android.media.audiofx.Virtualizer
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.util.Log
 import com.example.data.model.AudioTelemetry
 import com.example.data.model.Track
@@ -55,7 +60,7 @@ data class PlaybackState(
     val sleepTimerRemainingSeconds: Int = 0,
     val isSleepTimerEndOfTrack: Boolean = false,
     val visualizerAmplitudes: List<Float> = List(16) { 0.1f },
-    val audioOutputDevice: String = "Hi-Fi Studio DAC (24-bit / 96kHz)",
+    val audioOutputDevice: String = "Phone Speaker",
     val audioTelemetry: AudioTelemetry = AudioTelemetry(),
     val lyricsOffsetMs: Long = 0L,
     val errorMessage: String? = null
@@ -125,10 +130,48 @@ class AudioEngine(private val context: Context) {
         }
     }
 
+    private val audioManager by lazy {
+        context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    }
+
+    private val audioDeviceCallback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
+            refreshAudioOutputDevice()
+        }
+
+        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
+            refreshAudioOutputDevice()
+        }
+    }
+
     init {
+        refreshAudioOutputDevice()
+        try {
+            audioManager?.registerAudioDeviceCallback(audioDeviceCallback, Handler(Looper.getMainLooper()))
+        } catch (_: Exception) {}
         bindPlaybackService()
         startVisualizerLoop()
         startProgressTracker()
+    }
+
+    fun refreshAudioOutputDevice() {
+        val detected = DeviceCompatibilityManager.detectActiveAudioOutputLabel(context)
+        if (_playbackState.value.audioOutputDevice != detected) {
+            _playbackState.value = _playbackState.value.copy(audioOutputDevice = detected)
+            val current = _playbackState.value.currentTrack
+            if (current != null) {
+                getService()?.updateNotification(
+                    title = current.title,
+                    artist = current.artist,
+                    isPlaying = _playbackState.value.isPlaying,
+                    album = current.album,
+                    durationMs = _playbackState.value.durationMs,
+                    positionMs = _playbackState.value.currentPositionMs,
+                    coverUrl = current.coverUrl,
+                    audioOutputDevice = detected
+                )
+            }
+        }
     }
 
     private fun bindPlaybackService() {
@@ -348,7 +391,18 @@ class AudioEngine(private val context: Context) {
 
     fun updateCurrentTrackCover(coverUrl: String) {
         val cur = _playbackState.value.currentTrack ?: return
-        _playbackState.value = _playbackState.value.copy(currentTrack = cur.copy(coverUrl = coverUrl))
+        val updatedTrack = cur.copy(coverUrl = coverUrl)
+        _playbackState.value = _playbackState.value.copy(currentTrack = updatedTrack)
+        getService()?.updateNotification(
+            title = updatedTrack.title,
+            artist = updatedTrack.artist,
+            isPlaying = _playbackState.value.isPlaying,
+            album = updatedTrack.album,
+            durationMs = _playbackState.value.durationMs,
+            positionMs = _playbackState.value.currentPositionMs,
+            coverUrl = coverUrl,
+            audioOutputDevice = _playbackState.value.audioOutputDevice
+        )
     }
 
     fun updateCurrentTrackFavorite(isFavorite: Boolean) {
@@ -686,6 +740,9 @@ class AudioEngine(private val context: Context) {
         positionUpdateJob?.cancel()
         visualizerJob?.cancel()
         sleepTimerJob?.cancel()
+        try {
+            audioManager?.unregisterAudioDeviceCallback(audioDeviceCallback)
+        } catch (_: Exception) {}
         if (isServiceBound) {
             try {
                 context.unbindService(serviceConnection)

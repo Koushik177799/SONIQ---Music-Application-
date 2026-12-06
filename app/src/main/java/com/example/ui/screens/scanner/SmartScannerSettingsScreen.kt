@@ -694,6 +694,9 @@ fun SmartScannerSettingsScreen(
     if (showCustomDurationDialog) {
         AlertDialog(
             onDismissRequest = { showCustomDurationDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurface,
             title = { Text("Custom Minimum Duration (Seconds)", fontWeight = FontWeight.Bold) },
             text = {
                 OutlinedTextField(
@@ -724,6 +727,9 @@ fun SmartScannerSettingsScreen(
     if (showCustomMaxDurationDialog) {
         AlertDialog(
             onDismissRequest = { showCustomMaxDurationDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurface,
             title = { Text("Custom Maximum Duration (Minutes)", fontWeight = FontWeight.Bold) },
             text = {
                 OutlinedTextField(
@@ -754,6 +760,9 @@ fun SmartScannerSettingsScreen(
     if (showExcludeFolderPickerDialog) {
         AlertDialog(
             onDismissRequest = { showExcludeFolderPickerDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurface,
             title = { Text("Exclude Folder", fontWeight = FontWeight.Bold) },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {

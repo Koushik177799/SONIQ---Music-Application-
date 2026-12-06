@@ -181,7 +181,7 @@ fun LiquidGlassPill(
     val neo = MaterialTheme.neoBrutal
     val interactionSource = remember { MutableInteractionSource() }
     val bg = if (isSelected) (accentTint ?: neo.pink) else neo.card
-    val fg = if (isSelected) Color.White else neo.textPrimary
+    val fg = if (isSelected) com.example.ui.theme.SoniqThemeEngine.accessibleForegroundOn(bg) else neo.textPrimary
 
     Box(
         modifier = modifier

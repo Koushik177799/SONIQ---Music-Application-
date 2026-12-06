@@ -708,19 +708,23 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
     fun updateAlbumArtwork(album: String, artist: String?, imageUri: Uri) {
         viewModelScope.launch {
             val savedPath = repository.updateAlbumArtwork(album, artist, imageUri)
-            val current = playbackState.value.currentTrack
-            if (current != null && current.album.equals(album, ignoreCase = true)) {
-                audioEngine.updateCurrentTrackCover(savedPath)
+            if (savedPath.isNotBlank()) {
+                val current = playbackState.value.currentTrack
+                if (current != null && current.album.equals(album, ignoreCase = true) &&
+                    (artist.isNullOrBlank() || current.artist.equals(artist, ignoreCase = true) || current.albumArtist.equals(artist, ignoreCase = true))
+                ) {
+                    audioEngine.updateCurrentTrackCover(savedPath)
+                }
             }
         }
     }
 
     fun removeCustomArtwork(trackId: String, album: String? = null, artist: String? = null) {
         viewModelScope.launch {
-            repository.removeCustomArtwork(trackId, album, artist)
+            val restoredCover = repository.removeCustomArtwork(trackId, album, artist)
             val current = playbackState.value.currentTrack
             if (current != null && current.id == trackId) {
-                audioEngine.updateCurrentTrackCover("")
+                audioEngine.updateCurrentTrackCover(restoredCover)
             }
         }
     }
@@ -1132,6 +1136,7 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
         val nextBg = if (palette.isDarkPalette) BackgroundThemeMode.DARK else BackgroundThemeMode.LIGHT
         _playerSettings.value = _playerSettings.value.copy(
             themePalette = palette,
+            accentTheme = AccentColorTheme.PINK,
             isDarkMode = palette.isDarkPalette,
             bgTheme = nextBg
         )

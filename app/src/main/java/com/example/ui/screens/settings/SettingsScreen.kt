@@ -34,11 +34,15 @@ import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Equalizer
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PrivacyTip
@@ -79,6 +83,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.audio.DeviceCompatibilityManager
 import com.example.data.model.ArtworkStyle
 import com.example.data.model.LyricsAlignment
 import com.example.data.model.LyricsFontWeight
@@ -93,6 +98,7 @@ import com.example.ui.components.NeoBrutalFilterChip
 import com.example.ui.components.NeoBrutalPillBadge
 import com.example.ui.theme.AccentColorTheme
 import com.example.ui.theme.BackgroundThemeMode
+import com.example.ui.theme.SoniqThemeEngine
 import com.example.ui.theme.ThemePaletteOption
 import com.example.ui.theme.neoBrutal
 import com.example.ui.viewmodel.MainNavDestination
@@ -108,11 +114,15 @@ fun SettingsScreen(
 ) {
     val neo = MaterialTheme.neoBrutal
     val settings by viewModel.playerSettings.collectAsState()
+    val playbackState by viewModel.playbackState.collectAsState()
     val updateState by viewModel.updateState.collectAsState()
     val isScanning by viewModel.isScanning.collectAsState()
     val duplicateGroups by viewModel.duplicateGroups.collectAsState()
     val excludedFiles by viewModel.excludedAudioFiles.collectAsState()
     val context = LocalContext.current
+    val deviceCompatibility = remember(playbackState.audioOutputDevice) {
+        DeviceCompatibilityManager.inspectDevice(context)
+    }
 
     val folderPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree()
@@ -158,7 +168,7 @@ fun SettingsScreen(
 
         Spacer(modifier = Modifier.height(18.dp))
 
-        // ── APPEARANCE Section Header (Golden Yellow uppercase) ────────────────
+        // ── APPEARANCE Section Header ─────────────────────────────────────────
         Text(
             text = "APPEARANCE",
             style = MaterialTheme.typography.labelLarge.copy(
@@ -166,10 +176,93 @@ fun SettingsScreen(
                 letterSpacing = 0.8.sp,
                 fontSize = 13.sp
             ),
-            color = if (neo.isDark) neo.yellow else Color(0xFFD8B000)
+            color = neo.sectionHeaderAccent
         )
 
         Spacer(modifier = Modifier.height(10.dp))
+
+        // ── Quick Light / Dark / AMOLED Mode Switch Card ───────────────────────
+        NeoBrutalCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("settings_dark_mode_card"),
+            cornerRadius = 20.dp
+        ) {
+            Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f).padding(end = 10.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (neo.isDark) Icons.Default.DarkMode else Icons.Default.LightMode,
+                            contentDescription = null,
+                            tint = neo.textPrimary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = "Dark Mode",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                color = neo.textPrimary
+                            )
+                            Text(
+                                text = if (neo.isDark) "High-contrast black theme active" else "Clean bright white theme active",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = neo.textSecondary
+                            )
+                        }
+                    }
+                    Switch(
+                        checked = neo.isDark,
+                        onCheckedChange = { viewModel.toggleDarkMode(it) },
+                        modifier = Modifier.testTag("settings_dark_mode_switch"),
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = neo.onPink,
+                            checkedTrackColor = neo.pink,
+                            uncheckedThumbColor = neo.textSecondary,
+                            uncheckedTrackColor = neo.background
+                        )
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    NeoBrutalFilterChip(
+                        label = "Light",
+                        isSelected = !neo.isDark,
+                        selectedBackgroundColor = neo.yellow,
+                        selectedTextColor = neo.onYellow,
+                        onClick = { viewModel.updateBackgroundTheme(BackgroundThemeMode.LIGHT) },
+                        modifier = Modifier.testTag("appearance_light_chip")
+                    )
+                    NeoBrutalFilterChip(
+                        label = "Dark",
+                        isSelected = neo.isDark && settings.bgTheme != BackgroundThemeMode.AMOLED_BLACK,
+                        selectedBackgroundColor = neo.pink,
+                        selectedTextColor = neo.onPink,
+                        onClick = { viewModel.updateBackgroundTheme(BackgroundThemeMode.DARK) },
+                        modifier = Modifier.testTag("appearance_dark_chip")
+                    )
+                    NeoBrutalFilterChip(
+                        label = "AMOLED",
+                        isSelected = settings.bgTheme == BackgroundThemeMode.AMOLED_BLACK,
+                        selectedBackgroundColor = neo.cyan,
+                        selectedTextColor = neo.onCyan,
+                        onClick = { viewModel.updateBackgroundTheme(BackgroundThemeMode.AMOLED_BLACK) },
+                        modifier = Modifier.testTag("appearance_amoled_chip")
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
 
         // ── Theme Palette Card with 7 Color Wheel Swatches (Reference #6) ──────
         NeoBrutalCard(
@@ -727,14 +820,6 @@ fun SettingsScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
-                SettingSwitchRow(
-                    title = "Dynamic Island Pill",
-                    subtitle = "Floating top mini pill during playback",
-                    checked = settings.isDynamicIslandEnabled,
-                    onCheckedChange = { viewModel.setDynamicIslandEnabled(it) }
-                )
-
                 Spacer(modifier = Modifier.height(14.dp))
                 Text("Launcher App Icon", fontWeight = FontWeight.Bold, color = neo.textPrimary, fontSize = 14.sp)
                 Spacer(modifier = Modifier.height(10.dp))
@@ -774,6 +859,136 @@ fun SettingsScreen(
                             )
                         }
                     }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(22.dp))
+
+        // ── AUTOMATIC SYSTEM MEDIA & ISLAND INTEGRATION ─────────────────────────
+        SettingsNeoSectionLabel("DEVICE MEDIA & ISLAND STATUS")
+
+        NeoBrutalCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("device_compatibility_card"),
+            cornerRadius = 20.dp
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Devices,
+                            contentDescription = null,
+                            tint = neo.pink,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column {
+                            Text(
+                                text = "${deviceCompatibility.profile.manufacturer} ${deviceCompatibility.profile.model}",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                color = neo.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${deviceCompatibility.profile.osFlavorLabel} • Android ${deviceCompatibility.profile.androidRelease}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = neo.textSecondary
+                            )
+                        }
+                    }
+                    NeoBrutalPillBadge(
+                        text = deviceCompatibility.profile.integrationType.capsuleFeatureName,
+                        backgroundColor = if (deviceCompatibility.profile.isSystemIslandSupported) neo.cyan else neo.yellow,
+                        textColor = if (deviceCompatibility.profile.isSystemIslandSupported) neo.onCyan else neo.onYellow,
+                        fontSize = 10,
+                        horizontalPadding = 10.dp,
+                        verticalPadding = 5.dp
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+                HorizontalDivider(thickness = 1.dp, color = neo.border.copy(alpha = 0.25f))
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Text(
+                    text = deviceCompatibility.profile.summary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = neo.textSecondary
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Text(
+                    text = "Active Audio Output: ${playbackState.audioOutputDevice}",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = neo.textPrimary
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "MediaSession, Lock Screen artwork, Quick Settings & Bluetooth AVRCP activate automatically whenever music plays.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = neo.textSecondary
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                deviceCompatibility.profile.setupSteps.forEachIndexed { idx, step ->
+                    Text(
+                        text = "${idx + 1}. $step",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = neo.textPrimary.copy(alpha = 0.9f),
+                        modifier = Modifier.padding(vertical = 2.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                val notifReady = deviceCompatibility.notificationsEnabled && deviceCompatibility.postNotificationsGranted
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = if (notifReady) Icons.Default.CheckCircle else Icons.Default.NotificationsActive,
+                            contentDescription = null,
+                            tint = if (notifReady) neo.cyan else neo.pink,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (notifReady) "System Media Notifications Enabled" else "Enable Notifications for System Island",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = neo.textPrimary
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Button(
+                    onClick = { DeviceCompatibilityManager.openSystemMediaNotificationSettings(context) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("open_os_media_settings_btn"),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = neo.yellow,
+                        contentColor = neo.onYellow
+                    ),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("Open System Media & Notification Settings", fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
                 }
             }
         }
@@ -1121,7 +1336,12 @@ fun SettingsScreen(
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (isSel) {
-                                    Icon(Icons.Default.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                    Icon(
+                                        Icons.Default.Check,
+                                        contentDescription = null,
+                                        tint = SoniqThemeEngine.accessibleForegroundOn(accent.primary),
+                                        modifier = Modifier.size(16.dp)
+                                    )
                                 }
                             }
                         }
@@ -1313,7 +1533,7 @@ private fun SettingsNeoSectionLabel(text: String) {
             letterSpacing = 0.8.sp,
             fontSize = 13.sp
         ),
-        color = if (neo.isDark) neo.yellow else Color(0xFFD8B000),
+        color = neo.sectionHeaderAccent,
         modifier = Modifier.padding(bottom = 10.dp)
     )
 }
@@ -1341,7 +1561,7 @@ private fun SettingSwitchRow(
             checked = checked,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
+                checkedThumbColor = neo.onPink,
                 checkedTrackColor = neo.pink,
                 uncheckedThumbColor = neo.textSecondary,
                 uncheckedTrackColor = neo.background

@@ -233,6 +233,9 @@ fun ExcludedFilesScreen(
     itemPendingDelete?.let { item ->
         AlertDialog(
             onDismissRequest = { itemPendingDelete = null },
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurface,
             title = { Text("Delete Excluded Audio?", fontWeight = FontWeight.Bold) },
             text = {
                 Text("Permanently remove '${item.title}' (${item.fileFormat}) from device storage?")

@@ -76,6 +76,12 @@ interface TrackDao {
     @Query("UPDATE tracks SET coverUrl = :coverUrl WHERE album = :album")
     suspend fun updateAlbumCoverUrl(album: String, coverUrl: String)
 
+    @Query("UPDATE tracks SET coverUrl = :coverUrl WHERE album = :album AND (artist = :artist OR albumArtist = :artist)")
+    suspend fun updateAlbumCoverUrlByArtist(album: String, artist: String, coverUrl: String)
+
+    @Query("SELECT * FROM tracks WHERE album = :album")
+    suspend fun getTracksByAlbum(album: String): List<Track>
+
     @Query("UPDATE tracks SET title = :title, artist = :artist, album = :album, genre = :genre, releaseYear = :year, coverUrl = :coverUrl WHERE id = :trackId")
     suspend fun updateTrackMetadata(
         trackId: String,

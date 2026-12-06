@@ -564,7 +564,7 @@ private fun ExpandedIslandContent(
                         Icon(
                             imageVector = if (playbackState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                             contentDescription = if (playbackState.isPlaying) "Pause" else "Play",
-                            tint = Color.Black,
+                            tint = com.example.ui.theme.SoniqThemeEngine.accessibleForegroundOn(accentColor),
                             modifier = Modifier.size(20.dp)
                         )
                     }

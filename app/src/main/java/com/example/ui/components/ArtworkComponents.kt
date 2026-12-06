@@ -120,8 +120,8 @@ fun SoniqArtworkPlaceholder(
     isDark: Boolean = false,
     primaryColor: Color = MaterialTheme.colorScheme.primary
 ) {
-    val bgColor = if (isDark) Color(0xFF232332) else Color(0xFFF0F0F4)
-    val accent = if (isDark) Color(0xFFF00078) else Color(0xFF111111)
+    val bgColor = if (isDark) Color(0xFF1E1E28) else Color(0xFFF0F0F4)
+    val accent = if (isDark) Color(0xFFF2F2F7) else Color(0xFF111111)
 
     Box(
         modifier = modifier

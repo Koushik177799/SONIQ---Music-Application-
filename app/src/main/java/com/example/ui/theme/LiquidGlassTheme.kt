@@ -63,17 +63,20 @@ data class LiquidGlassSpecular(
 data class LiquidGlassGradients(
     val primaryAccent: Color,
     val secondaryAccent: Color,
-    val backgroundBase: Color
+    val backgroundBase: Color,
+    val isDark: Boolean = true
 ) {
     /**
      * Atmospheric multi-layer Aurora Gradient Mesh
      */
     fun auroraMeshBrush(phase: Float = 0f): Brush {
+        val mid = if (isDark) Color(0xFF0A0A10) else Color(0xFFF3F4F8)
+        val end = if (isDark) Color(0xFF000000) else Color(0xFFFFFFFF)
         return Brush.verticalGradient(
             colors = listOf(
                 backgroundBase,
-                Color(0xFF070B18),
-                Color(0xFF04060E)
+                mid,
+                end
             )
         )
     }
@@ -85,11 +88,17 @@ data class LiquidGlassGradients(
         opacity: Float = 0.24f,
         customAccent: Color = primaryAccent
     ): Brush {
+        val baseStop = if (isDark) {
+            Color(0xFF141418).copy(alpha = (opacity + 0.55f).coerceAtMost(0.94f))
+        } else {
+            Color(0xFFFFFFFF).copy(alpha = (opacity + 0.65f).coerceAtMost(0.96f))
+        }
+        val highlight = if (isDark) Color.White.copy(alpha = opacity * 0.35f) else Color.White.copy(alpha = 0.95f)
         return Brush.linearGradient(
             colors = listOf(
-                Color.White.copy(alpha = opacity * 0.95f),
-                customAccent.copy(alpha = opacity * 0.30f),
-                Color(0xFF0A0E22).copy(alpha = (opacity + 0.40f).coerceAtMost(0.88f))
+                highlight,
+                customAccent.copy(alpha = opacity * 0.25f),
+                baseStop
             ),
             start = Offset(0f, 0f),
             end = Offset(400f, 800f)
@@ -104,11 +113,12 @@ data class LiquidGlassGradients(
         midAlpha: Float = 0.20f,
         bottomAlpha: Float = 0.08f
     ): Brush {
+        val rim = if (isDark) Color.White else Color(0xFF111111)
         return Brush.verticalGradient(
             colors = listOf(
-                Color.White.copy(alpha = topAlpha),
-                Color.White.copy(alpha = midAlpha),
-                Color.White.copy(alpha = bottomAlpha)
+                rim.copy(alpha = topAlpha),
+                rim.copy(alpha = midAlpha),
+                rim.copy(alpha = bottomAlpha)
             )
         )
     }
@@ -120,12 +130,13 @@ data class LiquidGlassGradients(
         topAlpha: Float = 0.70f,
         accent: Color = primaryAccent
     ): Brush {
+        val rim = if (isDark) Color.White else Color(0xFF111111)
         return Brush.linearGradient(
             colors = listOf(
-                Color.White.copy(alpha = topAlpha),
+                rim.copy(alpha = topAlpha),
                 accent.copy(alpha = topAlpha * 0.6f),
                 secondaryAccent.copy(alpha = topAlpha * 0.4f),
-                Color.White.copy(alpha = 0.10f)
+                rim.copy(alpha = 0.12f)
             ),
             start = Offset(0f, 0f),
             end = Offset(300f, 300f)
@@ -148,12 +159,21 @@ data class LiquidGlassGradients(
      * Inactive glass pill button brush
      */
     fun inactivePillBrush(): Brush {
-        return Brush.verticalGradient(
-            colors = listOf(
-                Color.White.copy(alpha = 0.20f),
-                Color(0xFF0E1428).copy(alpha = 0.70f)
+        return if (isDark) {
+            Brush.verticalGradient(
+                colors = listOf(
+                    Color(0xFF1C1C24),
+                    Color(0xFF141418)
+                )
             )
-        )
+        } else {
+            Brush.verticalGradient(
+                colors = listOf(
+                    Color(0xFFFFFFFF),
+                    Color(0xFFF3F3F7)
+                )
+            )
+        }
     }
 
     /**

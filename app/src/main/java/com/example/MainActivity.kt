@@ -224,7 +224,7 @@ class MainActivity : ComponentActivity() {
                         ) {
                             DynamicIslandView(
                                 playbackState = playbackState,
-                                activeDeviceName = "SONIQ Hi-Fi DAC",
+                                activeDeviceName = playbackState.audioOutputDevice,
                                 isExpanded = isDynamicIslandExpanded,
                                 onToggleExpand = { viewModel.toggleDynamicIslandExpanded() },
                                 onTogglePlayPause = { viewModel.togglePlayPause() },

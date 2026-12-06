@@ -141,12 +141,22 @@ class MusicRepository(private val context: Context) {
 
     // Library Groupings
     fun getLocalAlbums(): Flow<List<LocalAlbum>> = getAllTracks().map { tracks ->
-        tracks.groupBy { it.album.ifBlank { "Unknown Album" } }
-            .map { (albumName, albumTracks) ->
+        tracks.groupBy { track ->
+            val cleanAlbumName = track.album.ifBlank { "Local Audio" }
+            val resolvedArtist = track.albumArtist.ifBlank { track.artist.ifBlank { "Unknown Artist" } }
+            if (AlbumArtworkManager.isGenericAlbum(cleanAlbumName)) {
+                cleanAlbumName
+            } else {
+                "$cleanAlbumName||${resolvedArtist.lowercase()}"
+            }
+        }
+            .map { (_, albumTracks) ->
                 val first = albumTracks.first()
+                val albumName = first.album.ifBlank { "Local Audio" }
+                val artistName = first.albumArtist.ifBlank { first.artist.ifBlank { "Various Artists" } }
                 LocalAlbum(
                     title = albumName,
-                    artist = first.albumArtist.ifBlank { first.artist.ifBlank { "Various Artists" } },
+                    artist = artistName,
                     trackCount = albumTracks.size,
                     coverUrl = albumTracks.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl ?: first.coverUrl,
                     year = first.releaseYear
@@ -360,6 +370,7 @@ class MusicRepository(private val context: Context) {
                 val titleCol = c.getColumnIndex(MediaStore.Audio.Media.TITLE)
                 val artistCol = c.getColumnIndex(MediaStore.Audio.Media.ARTIST)
                 val albumCol = c.getColumnIndex(MediaStore.Audio.Media.ALBUM)
+                val albumIdCol = c.getColumnIndex(MediaStore.Audio.Media.ALBUM_ID)
                 val durCol = c.getColumnIndex(MediaStore.Audio.Media.DURATION)
                 val dataCol = c.getColumnIndex(MediaStore.Audio.Media.DATA)
                 val sizeCol = c.getColumnIndex(MediaStore.Audio.Media.SIZE)
@@ -388,6 +399,7 @@ class MusicRepository(private val context: Context) {
                     val rawTitle = c.getSafeString(titleCol).ifBlank { "Unknown Track" }
                     val rawArtist = c.getSafeString(artistCol)
                     val rawAlbum = c.getSafeString(albumCol)
+                    val albumId = if (albumIdCol != -1) c.getLong(albumIdCol) else -1L
                     val rawDuration = if (durCol != -1) c.getLong(durCol) else 0L
                     val path = c.getSafeString(dataCol)
                     val relPath = c.getSafeString(relPathCol)
@@ -528,7 +540,19 @@ class MusicRepository(private val context: Context) {
                     // Resolve Artwork & Lyrics for genuine music tracks
                     val cleanArtist = cleanArtist(rawArtist)
                     val cleanAlbum = cleanAlbum(rawAlbum)
-                    val artworkUri = if (!existing?.coverUrl.isNullOrBlank()) {
+                    val cleanTitle = cleanDisplayTitle(rawTitle, fileName)
+                    val reuseExistingArtwork = existing != null && AlbumArtworkManager.isStoredArtworkValid(
+                        context = context,
+                        trackId = trackId,
+                        storedCoverUrl = existing.coverUrl,
+                        albumName = cleanAlbum,
+                        artistName = cleanArtist,
+                        albumArtist = rawAlbumArtist,
+                        albumId = albumId,
+                        title = cleanTitle,
+                        fileSizeBytes = size
+                    )
+                    val artworkUri = if (reuseExistingArtwork) {
                         existing!!.coverUrl
                     } else {
                         AlbumArtworkManager.resolveArtwork(
@@ -537,7 +561,11 @@ class MusicRepository(private val context: Context) {
                             audioUri = contentUri,
                             filePath = path,
                             albumName = cleanAlbum,
-                            artistName = cleanArtist
+                            artistName = cleanArtist,
+                            albumArtist = rawAlbumArtist,
+                            albumId = albumId,
+                            title = cleanTitle,
+                            fileSizeBytes = size
                         )
                     }
 
@@ -619,7 +647,34 @@ class MusicRepository(private val context: Context) {
             )
             val res = SmartAudioClassifier.classify(safCandidate, settings, overridesMap)
             if (res.isIncluded) {
-                includedTracks += safTrack
+                val validSafCover = AlbumArtworkManager.isStoredArtworkValid(
+                    context = context,
+                    trackId = safTrack.id,
+                    storedCoverUrl = safTrack.coverUrl,
+                    albumName = safTrack.album,
+                    artistName = safTrack.artist,
+                    albumArtist = safTrack.albumArtist,
+                    title = safTrack.title,
+                    fileSizeBytes = safTrack.fileSizeBytes
+                )
+                val resolvedSafCover = if (validSafCover) {
+                    safTrack.coverUrl
+                } else {
+                    AlbumArtworkManager.resolveArtwork(
+                        context = context,
+                        trackId = safTrack.id,
+                        audioUri = Uri.parse(safTrack.audioUrl),
+                        filePath = safTrack.localFilePath,
+                        albumName = safTrack.album,
+                        artistName = safTrack.artist,
+                        albumArtist = safTrack.albumArtist,
+                        title = safTrack.title,
+                        fileSizeBytes = safTrack.fileSizeBytes
+                    )
+                }
+                includedTracks += if (resolvedSafCover != safTrack.coverUrl) {
+                    safTrack.copy(coverUrl = resolvedSafCover)
+                } else safTrack
             } else {
                 excludedItems += ExcludedAudioEntity(
                     id = safTrack.id,
@@ -883,7 +938,16 @@ class MusicRepository(private val context: Context) {
                             continue
                         }
 
-                        val artworkUri = if (!existing?.coverUrl.isNullOrBlank()) {
+                        val reuseSafArtwork = existing != null && AlbumArtworkManager.isStoredArtworkValid(
+                            context = context,
+                            trackId = trackId,
+                            storedCoverUrl = existing.coverUrl,
+                            albumName = album,
+                            artistName = artist,
+                            title = title,
+                            fileSizeBytes = size
+                        )
+                        val artworkUri = if (reuseSafArtwork) {
                             existing!!.coverUrl
                         } else {
                             AlbumArtworkManager.resolveArtwork(
@@ -892,7 +956,9 @@ class MusicRepository(private val context: Context) {
                                 audioUri = fileUri,
                                 filePath = null,
                                 albumName = album,
-                                artistName = artist
+                                artistName = artist,
+                                title = title,
+                                fileSizeBytes = size
                             )
                         }
 
@@ -1162,19 +1228,65 @@ class MusicRepository(private val context: Context) {
 
     suspend fun updateAlbumArtwork(album: String, artist: String?, imageUri: Uri): String = withContext(Dispatchers.IO) {
         val savedPath = AlbumArtworkManager.saveCustomAlbumArtwork(context, album, artist, imageUri)
-        trackDao.updateAlbumCoverUrl(album, savedPath)
-        savedPath
+        if (!savedPath.isNullOrBlank()) {
+            val cleanArtistName = artist?.trim().orEmpty()
+            if (cleanArtistName.isNotBlank() && !AlbumArtworkManager.isGenericArtist(cleanArtistName)) {
+                trackDao.updateAlbumCoverUrlByArtist(album, cleanArtistName, savedPath)
+            } else {
+                trackDao.updateAlbumCoverUrl(album, savedPath)
+            }
+            savedPath
+        } else {
+            ""
+        }
     }
 
-    suspend fun removeCustomArtwork(trackId: String, album: String? = null, artist: String? = null) = withContext(Dispatchers.IO) {
+    suspend fun removeCustomArtwork(trackId: String, album: String? = null, artist: String? = null): String = withContext(Dispatchers.IO) {
         AlbumArtworkManager.removeCustomTrackArtwork(context, trackId)
         if (!album.isNullOrBlank()) {
             AlbumArtworkManager.removeCustomAlbumArtwork(context, album, artist)
         }
-        trackDao.updateTrackCoverUrl(trackId, "")
-        if (!album.isNullOrBlank()) {
-            trackDao.updateAlbumCoverUrl(album, "")
+        val targetTrack = trackDao.getTrackById(trackId)
+        var restoredTrackCover = ""
+        if (targetTrack != null) {
+            val audioUri = runCatching { Uri.parse(targetTrack.audioUrl) }.getOrNull()
+            restoredTrackCover = AlbumArtworkManager.resolveArtwork(
+                context = context,
+                trackId = targetTrack.id,
+                audioUri = audioUri,
+                filePath = targetTrack.localFilePath,
+                albumName = targetTrack.album,
+                artistName = targetTrack.artist,
+                albumArtist = targetTrack.albumArtist,
+                title = targetTrack.title,
+                fileSizeBytes = targetTrack.fileSizeBytes
+            )
+            trackDao.updateTrackCoverUrl(targetTrack.id, restoredTrackCover)
+        } else {
+            trackDao.updateTrackCoverUrl(trackId, "")
         }
+
+        if (!album.isNullOrBlank() && AlbumArtworkManager.isValidAlbumArtist(album, artist)) {
+            val albumTracks = trackDao.getTracksByAlbum(album).filter {
+                it.id != trackId && (artist.isNullOrBlank() || it.artist.equals(artist, ignoreCase = true) || it.albumArtist.equals(artist, ignoreCase = true))
+            }
+            for (other in albumTracks) {
+                val otherUri = runCatching { Uri.parse(other.audioUrl) }.getOrNull()
+                val restored = AlbumArtworkManager.resolveArtwork(
+                    context = context,
+                    trackId = other.id,
+                    audioUri = otherUri,
+                    filePath = other.localFilePath,
+                    albumName = other.album,
+                    artistName = other.artist,
+                    albumArtist = other.albumArtist,
+                    title = other.title,
+                    fileSizeBytes = other.fileSizeBytes
+                )
+                trackDao.updateTrackCoverUrl(other.id, restored)
+            }
+        }
+        restoredTrackCover
     }
 
     suspend fun clearAndRescanLibrary(

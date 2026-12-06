@@ -77,7 +77,7 @@ class MusicPlaybackService : Service() {
             durationMs: Long = 0L,
             positionMs: Long = 0L,
             coverUrl: String? = null,
-            audioOutputDevice: String = "Hi-Fi Studio DAC"
+            audioOutputDevice: String = "Phone Speaker"
         ) {
             val inst = currentServiceInstance
             if (inst != null) {
@@ -144,7 +144,7 @@ class MusicPlaybackService : Service() {
     private var lastSessionPlaying: Boolean? = null
     private var lastSessionPositionMs: Long = -1L
     private var lastSessionUpdateTime: Long = 0L
-    private var lastAudioOutputDevice: String = "Hi-Fi Studio DAC"
+    private var lastAudioOutputDevice: String = "Phone Speaker"
 
     // Headphone disconnect receiver (Becoming Noisy)
     private val noisyReceiver = object : BroadcastReceiver() {
@@ -597,7 +597,7 @@ class MusicPlaybackService : Service() {
         durationMs: Long = 0L,
         positionMs: Long = 0L,
         coverUrl: String? = null,
-        audioOutputDevice: String = "Hi-Fi Studio DAC"
+        audioOutputDevice: String = "Phone Speaker"
     ) {
         updateNotificationInternal(
             title = title,
@@ -689,7 +689,7 @@ class MusicPlaybackService : Service() {
                     session.setPlaybackState(stateBuilder.build())
                 }
 
-                val metaKey = "$title|$artist|$album|$durationMs|${artwork != null}"
+                val metaKey = "$title|$artist|$album|$durationMs|$normalizedCover|${artwork != null}"
                 if (metaKey != lastMetadataKey) {
                     lastMetadataKey = metaKey
                     val metadataBuilder = MediaMetadata.Builder()
@@ -701,6 +701,10 @@ class MusicPlaybackService : Service() {
                         .putString(MediaMetadata.METADATA_KEY_DISPLAY_DESCRIPTION, album)
                         .putLong(MediaMetadata.METADATA_KEY_DURATION, durationMs)
 
+                    if (normalizedCover.isNotBlank()) {
+                        metadataBuilder.putString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI, normalizedCover)
+                        metadataBuilder.putString(MediaMetadata.METADATA_KEY_ART_URI, normalizedCover)
+                    }
                     if (artwork != null) {
                         metadataBuilder.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, artwork)
                         metadataBuilder.putBitmap(MediaMetadata.METADATA_KEY_ART, artwork)
