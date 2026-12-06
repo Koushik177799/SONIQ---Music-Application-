@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Soniq</string>
+    <string name="soniq_notification_channel_name">SONIQ Music Playback</string>
 </resources>

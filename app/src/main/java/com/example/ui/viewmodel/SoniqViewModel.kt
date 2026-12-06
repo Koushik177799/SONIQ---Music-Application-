@@ -117,10 +117,6 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
     private val _isSleepTimerSheetOpen = MutableStateFlow(false)
     val isSleepTimerSheetOpen: StateFlow<Boolean> = _isSleepTimerSheetOpen.asStateFlow()
 
-    // Dynamic Island State
-    private val _isDynamicIslandExpanded = MutableStateFlow(false)
-    val isDynamicIslandExpanded: StateFlow<Boolean> = _isDynamicIslandExpanded.asStateFlow()
-
     // Tracks & Local Library Flows
     val allTracks: StateFlow<List<Track>> = repository.getAllTracks()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -310,8 +306,6 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
     private val _scannerStatusMessage = MutableStateFlow<String?>(null)
     val scannerStatusMessage: StateFlow<String?> = _scannerStatusMessage.asStateFlow()
 
-    private var lastTrackId: String? = null
-
     init {
         MusicPlaybackService.serviceCallback = this
 
@@ -344,13 +338,15 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
                         val savedOffset = _playerSettings.value.songLyricsOffsets[track.id] ?: 0L
                         audioEngine.setLyricsOffsetMs(savedOffset)
                         _parsedLyrics.value = LocalLyricsParser.parseLrc(track.lyrics)
-
-                        if (_playerSettings.value.autoExpandDynamicIsland && lastTrackId != null && lastTrackId != track.id) {
-                            _isDynamicIslandExpanded.value = true
-                        }
-                        lastTrackId = track.id
                     }
                 }
+        }
+
+        // Sync active queue snapshot to MusicPlaybackService for lock screen / Origin Island background skips
+        viewModelScope.launch {
+            _queue.collect { queueTracks ->
+                audioEngine.syncQueueSnapshot(queueTracks)
+            }
         }
 
         // Sync MusicPlaybackService only on track/play-state/output changes (not every 200ms position tick)
@@ -1282,19 +1278,6 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
         persistSettings()
     }
 
-    fun setDynamicIslandEnabled(enabled: Boolean) {
-        _playerSettings.value = _playerSettings.value.copy(isDynamicIslandEnabled = enabled)
-        persistSettings()
-    }
-
-    fun toggleDynamicIslandExpanded() {
-        _isDynamicIslandExpanded.value = !_isDynamicIslandExpanded.value
-    }
-
-    fun setDynamicIslandExpanded(expanded: Boolean) {
-        _isDynamicIslandExpanded.value = expanded
-    }
-
     // Developer Update Operations
     fun checkForUpdates(forceAvailable: Boolean = false) {
         viewModelScope.launch {
@@ -1423,6 +1406,9 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
 
     override fun onCleared() {
         super.onCleared()
+        if (MusicPlaybackService.serviceCallback === this) {
+            MusicPlaybackService.serviceCallback = null
+        }
         audioEngine.release()
     }
 }

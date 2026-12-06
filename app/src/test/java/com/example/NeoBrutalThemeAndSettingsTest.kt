@@ -17,7 +17,6 @@ class NeoBrutalThemeAndSettingsTest {
         val defaults = PlayerSettings()
         assertEquals(ThemePaletteOption.CLASSIC_80S_VOX, defaults.themePalette)
         assertFalse("Default theme should be light Retro-Pop mode", defaults.isDarkMode)
-        assertFalse("Dynamic Island should be off by default in clean Neo-Brutalist chrome", defaults.isDynamicIslandEnabled)
         assertEquals(UiInterfaceStyle.IOS_26, defaults.uiInterfaceStyle)
         assertEquals(listOf("MUSIC", "SEARCH", "PLAYLISTS", "SETTINGS"), defaults.navTabOrder)
         assertTrue(defaults.hiddenNavTabs.isEmpty())

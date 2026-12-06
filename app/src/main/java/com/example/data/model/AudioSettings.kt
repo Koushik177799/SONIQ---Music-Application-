@@ -210,8 +210,6 @@ data class PlayerSettings(
     val isAnimationsEnabled: Boolean = true,
     val isGradientBgEnabled: Boolean = true,
     val isBlurredBackgroundEnabled: Boolean = true,
-    val isDynamicIslandEnabled: Boolean = false,
-    val autoExpandDynamicIsland: Boolean = false,
     val smartScannerSettings: SmartScannerSettings = SmartScannerSettings(),
     val homeSortOption: HomeSortOption = HomeSortOption.RECENTLY_ADDED,
     val customSongOrderIds: List<String> = emptyList()

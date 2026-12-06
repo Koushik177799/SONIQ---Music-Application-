@@ -32,8 +32,10 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.BatteryAlert
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Download
@@ -59,6 +61,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
@@ -68,8 +71,10 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -77,13 +82,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.data.audio.DeviceCompatibilityManager
+import com.example.data.service.MusicPlaybackService
 import com.example.data.model.ArtworkStyle
 import com.example.data.model.LyricsAlignment
 import com.example.data.model.LyricsFontWeight
@@ -120,9 +131,23 @@ fun SettingsScreen(
     val duplicateGroups by viewModel.duplicateGroups.collectAsState()
     val excludedFiles by viewModel.excludedAudioFiles.collectAsState()
     val context = LocalContext.current
-    val deviceCompatibility = remember(playbackState.audioOutputDevice) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val clipboardManager = LocalClipboardManager.current
+    val mediaDiagnostics by MusicPlaybackService.diagnosticsState.collectAsState()
+    var compatRefreshTick by remember { mutableIntStateOf(0) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                compatRefreshTick++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val deviceCompatibility = remember(playbackState.audioOutputDevice, compatRefreshTick, mediaDiagnostics.lastUpdatedTimestampMs) {
         DeviceCompatibilityManager.inspectDevice(context)
     }
+    var diagnosticsCopied by remember { mutableStateOf(false) }
 
     val folderPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree()
@@ -866,7 +891,7 @@ fun SettingsScreen(
         Spacer(modifier = Modifier.height(22.dp))
 
         // ── AUTOMATIC SYSTEM MEDIA & ISLAND INTEGRATION ─────────────────────────
-        SettingsNeoSectionLabel("DEVICE MEDIA & ISLAND STATUS")
+        SettingsNeoSectionLabel("DEVICE MEDIA & ORIGIN ISLAND DIAGNOSTICS")
 
         NeoBrutalCard(
             modifier = Modifier
@@ -926,21 +951,95 @@ fun SettingsScreen(
                     color = neo.textSecondary
                 )
 
-                Spacer(modifier = Modifier.height(10.dp))
-
-                Text(
-                    text = "Active Audio Output: ${playbackState.audioOutputDevice}",
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                    color = neo.textPrimary
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "MediaSession, Lock Screen artwork, Quick Settings & Bluetooth AVRCP activate automatically whenever music plays.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = neo.textSecondary
-                )
-
                 Spacer(modifier = Modifier.height(8.dp))
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(neo.background)
+                        .border(1.2.dp, neo.border.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+                        .padding(10.dp)
+                ) {
+                    Text(
+                        text = deviceCompatibility.profile.thirdPartyIslandNote,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = neo.textPrimary
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Text(
+                    text = "LIVE SESSION TELEMETRY",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = 0.6.sp),
+                    color = neo.pink
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+
+                DiagnosticStatusLine(
+                    label = "Audio Output Route",
+                    value = playbackState.audioOutputDevice,
+                    isHealthy = true
+                )
+                DiagnosticStatusLine(
+                    label = "Media3 Foreground Service",
+                    value = if (mediaDiagnostics.isForegroundServiceActive) "Active (${mediaDiagnostics.lastPlaybackStateLabel})"
+                    else if (mediaDiagnostics.isServiceRunning) "Bound (${mediaDiagnostics.lastPlaybackStateLabel})"
+                    else "Idle (starts on play)",
+                    isHealthy = mediaDiagnostics.isForegroundServiceActive || mediaDiagnostics.isServiceRunning
+                )
+                DiagnosticStatusLine(
+                    label = "Media3 MediaSession & Controls",
+                    value = if (mediaDiagnostics.isMediaSessionActive) "Active (${mediaDiagnostics.advertisedCommandsSummary})"
+                    else "Initializing on playback",
+                    isHealthy = mediaDiagnostics.isMediaSessionActive
+                )
+                DiagnosticStatusLine(
+                    label = "Track Metadata & Artwork",
+                    value = if (mediaDiagnostics.isMetadataPublished) {
+                        val artTag = when {
+                            mediaDiagnostics.hasArtworkData && mediaDiagnostics.hasShareableArtworkUri -> "JPEG Bytes + FileProvider URI"
+                            mediaDiagnostics.hasArtworkData -> "JPEG Bytes Attached"
+                            mediaDiagnostics.hasShareableArtworkUri -> "FileProvider URI"
+                            else -> "No Track Cover"
+                        }
+                        "Published ($artTag)"
+                    } else {
+                        "Pending first track"
+                    },
+                    isHealthy = mediaDiagnostics.isMetadataPublished
+                )
+
+                val notifReady = deviceCompatibility.notificationsEnabled &&
+                    deviceCompatibility.postNotificationsGranted &&
+                    deviceCompatibility.isNotificationChannelEnabled
+                DiagnosticStatusLine(
+                    label = "Notification & Channel",
+                    value = when {
+                        !deviceCompatibility.postNotificationsGranted -> "POST_NOTIFICATIONS Denied"
+                        !deviceCompatibility.notificationsEnabled -> "App Notifications Disabled"
+                        !deviceCompatibility.isNotificationChannelEnabled -> "Playback Channel Muted"
+                        else -> "Allowed (${mediaDiagnostics.notificationChannelId})"
+                    },
+                    isHealthy = notifReady
+                )
+                DiagnosticStatusLine(
+                    label = "Background Battery Policy",
+                    value = if (deviceCompatibility.isBatteryUnrestricted) "Unrestricted" else "Restricted (Recommended: Unrestricted)",
+                    isHealthy = deviceCompatibility.isBatteryUnrestricted
+                )
+
+                if (!mediaDiagnostics.lastDiagnosticError.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Last Error: ${mediaDiagnostics.lastDiagnosticError}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = neo.pink
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
 
                 deviceCompatibility.profile.setupSteps.forEachIndexed { idx, step ->
                     Text(
@@ -953,42 +1052,69 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                val notifReady = deviceCompatibility.notificationsEnabled && deviceCompatibility.postNotificationsGranted
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = if (notifReady) Icons.Default.CheckCircle else Icons.Default.NotificationsActive,
-                            contentDescription = null,
-                            tint = if (notifReady) neo.cyan else neo.pink,
-                            modifier = Modifier.size(18.dp)
-                        )
+                    Button(
+                        onClick = { DeviceCompatibilityManager.openSystemMediaNotificationSettings(context) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("open_os_media_settings_btn"),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = neo.yellow,
+                            contentColor = neo.onYellow
+                        ),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Default.NotificationsActive, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = if (notifReady) "System Media Notifications Enabled" else "Enable Notifications for System Island",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = neo.textPrimary
-                        )
+                        Text("Notifications", fontWeight = FontWeight.ExtraBold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+
+                    Button(
+                        onClick = { DeviceCompatibilityManager.openBatteryOptimizationSettings(context) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("open_battery_settings_btn"),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = neo.cyan,
+                            contentColor = neo.onCyan
+                        ),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Default.BatteryAlert, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Battery", fontWeight = FontWeight.ExtraBold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
-                Button(
-                    onClick = { DeviceCompatibilityManager.openSystemMediaNotificationSettings(context) },
+                OutlinedButton(
+                    onClick = {
+                        val report = DeviceCompatibilityManager.buildDiagnosticReport(deviceCompatibility, mediaDiagnostics)
+                        clipboardManager.setText(AnnotatedString(report))
+                        diagnosticsCopied = true
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .testTag("open_os_media_settings_btn"),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = neo.yellow,
-                        contentColor = neo.onYellow
-                    ),
+                        .testTag("copy_diagnostics_report_btn"),
                     shape = RoundedCornerShape(12.dp)
                 ) {
-                    Text("Open System Media & Notification Settings", fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
+                    Icon(
+                        imageVector = if (diagnosticsCopied) Icons.Default.CheckCircle else Icons.Default.ContentCopy,
+                        contentDescription = null,
+                        tint = if (diagnosticsCopied) neo.cyan else neo.textPrimary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (diagnosticsCopied) "Diagnostic Report Copied to Clipboard" else "Copy Diagnostic Report",
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 12.sp,
+                        color = neo.textPrimary
+                    )
                 }
             }
         }
@@ -1569,3 +1695,48 @@ private fun SettingSwitchRow(
         )
     }
 }
+
+@Composable
+private fun DiagnosticStatusLine(
+    label: String,
+    value: String,
+    isHealthy: Boolean
+) {
+    val neo = MaterialTheme.neoBrutal
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 3.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.weight(0.48f).padding(end = 6.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(if (isHealthy) neo.cyan else neo.pink)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                color = neo.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Text(
+            text = value,
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+            color = neo.textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(0.52f)
+        )
+    }
+}
+

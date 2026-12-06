@@ -7,15 +7,18 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
 import androidx.core.content.ContextCompat
+import com.example.data.service.MusicPlaybackService
 
 enum class OemIntegrationType(
     val displayTitle: String,
     val capsuleFeatureName: String
 ) {
-    ORIGIN_ISLAND("Vivo / iQOO OriginOS", "Origin Island"),
+    ORIGIN_ISLAND("Vivo / iQOO", "Origin Island"),
     NOW_BAR("Samsung One UI", "Now Bar & Media Panel"),
     HYPER_ISLAND("Xiaomi / Redmi / POCO", "HyperOS Media Capsule"),
     LIVE_ALERTS("OPPO / OnePlus / Realme", "Live Alerts Capsule"),
@@ -31,8 +34,26 @@ data class OemMediaProfile(
     val integrationType: OemIntegrationType,
     val osFlavorLabel: String,
     val isSystemIslandSupported: Boolean,
+    val thirdPartyIslandNote: String,
     val summary: String,
     val setupSteps: List<String>
+)
+
+data class MediaSessionDiagnostics(
+    val isServiceRunning: Boolean = false,
+    val isForegroundServiceActive: Boolean = false,
+    val isMediaSessionActive: Boolean = false,
+    val mediaSessionType: String = "Media3 MediaSessionService",
+    val isMetadataPublished: Boolean = false,
+    val hasArtworkData: Boolean = false,
+    val hasShareableArtworkUri: Boolean = false,
+    val isMediaNotificationPosted: Boolean = false,
+    val notificationChannelId: String = MusicPlaybackService.CHANNEL_ID,
+    val advertisedCommandsSummary: String = "Pending playback",
+    val lastTrackSummary: String = "No track active",
+    val lastPlaybackStateLabel: String = "IDLE",
+    val lastDiagnosticError: String? = null,
+    val lastUpdatedTimestampMs: Long = 0L
 )
 
 data class DeviceCompatibilityStatus(
@@ -40,6 +61,9 @@ data class DeviceCompatibilityStatus(
     val activeAudioOutput: String,
     val notificationsEnabled: Boolean,
     val postNotificationsGranted: Boolean,
+    val isNotificationChannelEnabled: Boolean,
+    val isBatteryUnrestricted: Boolean,
+    val isOriginIslandGuaranteedByPublicApi: Boolean,
     val mediaSessionAutoActive: Boolean = true,
     val quickSettingsAutoActive: Boolean = true,
     val lockScreenAutoActive: Boolean = true,
@@ -47,10 +71,12 @@ data class DeviceCompatibilityStatus(
 )
 
 /**
- * Inspects device manufacturer, Android version, OEM OS capabilities, notification readiness,
- * and real active audio output routing via AudioManager.
+ * Inspects device manufacturer, Android version, Funtouch OS / OriginOS / OEM capabilities,
+ * notification & channel readiness, battery restrictions, and real AudioManager routing.
  */
 object DeviceCompatibilityManager {
+
+    const val DIAG_TAG = "SONIQ_MEDIA_DIAG"
 
     fun inspectDevice(context: Context): DeviceCompatibilityStatus {
         val profile = classifyOemProfile(
@@ -67,6 +93,12 @@ object DeviceCompatibilityManager {
         } else {
             true
         }
+        val channelEnabled = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val ch = notificationManager?.getNotificationChannel(MusicPlaybackService.CHANNEL_ID)
+            ch == null || ch.importance != NotificationManager.IMPORTANCE_NONE
+        } else {
+            true
+        }
         val postNotificationsGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             ContextCompat.checkSelfPermission(
                 context,
@@ -75,18 +107,31 @@ object DeviceCompatibilityManager {
         } else {
             true
         }
+        val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val isBatteryUnrestricted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            runCatching { powerManager?.isIgnoringBatteryOptimizations(context.packageName) ?: false }.getOrDefault(false)
+        } else {
+            true
+        }
+
+        // Standard Android API cannot force-whitelist third-party apps into Vivo Origin Island
+        val guaranteedByPublicApi = profile.integrationType != OemIntegrationType.ORIGIN_ISLAND &&
+            profile.isSystemIslandSupported
 
         return DeviceCompatibilityStatus(
             profile = profile,
             activeAudioOutput = detectActiveAudioOutputLabel(context),
             notificationsEnabled = notificationsEnabled,
-            postNotificationsGranted = postNotificationsGranted
+            postNotificationsGranted = postNotificationsGranted,
+            isNotificationChannelEnabled = channelEnabled,
+            isBatteryUnrestricted = isBatteryUnrestricted,
+            isOriginIslandGuaranteedByPublicApi = guaranteedByPublicApi
         )
     }
 
     /**
-     * Pure JVM-testable OEM profile classifier for Origin Island, Now Bar, Live Alerts,
-     * HyperOS Media Capsule, and standard Android MediaSession devices.
+     * Pure JVM-testable OEM profile classifier for Vivo/iQOO Funtouch OS & OriginOS,
+     * Samsung One UI Now Bar, Xiaomi HyperOS, OPPO/OnePlus/Realme Live Alerts, and AOSP.
      */
     fun classifyOemProfile(
         manufacturer: String,
@@ -102,9 +147,24 @@ object DeviceCompatibilityManager {
         val cleanRelease = androidRelease.ifBlank { "14" }
 
         return when {
-            combined.contains("vivo") || combined.contains("iqoo") || combined.contains("originos") -> {
-                val isOriginHint = combined.contains("originos") || sdkInt >= Build.VERSION_CODES.VANILLA_ICE_CREAM
-                val flavor = if (isOriginHint) "OriginOS / FuntouchOS" else "FuntouchOS / OriginOS"
+            combined.contains("vivo") || combined.contains("iqoo") ||
+                combined.contains("originos") || combined.contains("funtouch") -> {
+                val funtouchRegex = Regex("""funtouch[\s_-]*os[\s_-]*([0-9]+(?:\.[0-9]+)?)""", RegexOption.IGNORE_CASE)
+                val originRegex = Regex("""origin[\s_-]*os[\s_-]*([0-9]+(?:\.[0-9]+)?)""", RegexOption.IGNORE_CASE)
+                val originMatch = originRegex.find(osDisplayHint)?.groupValues?.getOrNull(1)
+                val funtouchMatch = funtouchRegex.find(osDisplayHint)?.groupValues?.getOrNull(1)
+
+                val flavor = when {
+                    originMatch != null -> "OriginOS $originMatch"
+                    combined.contains("originos") -> "OriginOS"
+                    funtouchMatch != null -> "Funtouch OS $funtouchMatch"
+                    sdkInt >= Build.VERSION_CODES.VANILLA_ICE_CREAM -> "Funtouch OS / OriginOS (Android $cleanRelease)"
+                    else -> "Funtouch OS (Android $cleanRelease)"
+                }
+
+                // Origin Island introduced around Funtouch OS 15 / OriginOS 5+ (Android 15+ / selected Android 14+ models)
+                val deviceEligible = sdkInt >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+
                 OemMediaProfile(
                     manufacturer = displayMfg,
                     brand = brand,
@@ -113,12 +173,13 @@ object DeviceCompatibilityManager {
                     sdkInt = sdkInt,
                     integrationType = OemIntegrationType.ORIGIN_ISLAND,
                     osFlavorLabel = flavor,
-                    isSystemIslandSupported = sdkInt >= Build.VERSION_CODES.TIRAMISU,
-                    summary = "SONIQ automatically publishes standard Android MediaSession + MediaStyle foreground notifications during playback. On Vivo & iQOO devices running OriginOS 5+, Origin Island mirrors active MediaSession playback when app notifications & Origin Island media alerts are allowed.",
+                    isSystemIslandSupported = deviceEligible,
+                    thirdPartyIslandNote = "Vivo / iQOO does not expose a public third-party SDK to force Origin Island activation. Some ROMs restrict Origin Island media pills to OS-whitelisted apps unless OriginOS/Funtouch OS accepts MediaSessionService playback.",
+                    summary = "SONIQ exports a standard Jetpack Media3 MediaSessionService with MediaStyle notification, embedded artwork bytes, FileProvider artwork URI, and Play/Pause/Next/Prev/Seek commands. If this $displayMfg ROM permits third-party MediaSession apps on Origin Island, playback appears automatically; otherwise Lock Screen, Quick Settings & Notification controls activate cleanly.",
                     setupSteps = listOf(
-                        "Ensure SONIQ Notifications remain enabled in Android Settings.",
-                        "On OriginOS: Settings → Notifications & Status Bar → Origin Island → allow Media / Music capsules.",
-                        "Start any track in SONIQ — MediaSession & foreground service activate automatically."
+                        "Enable SONIQ Notifications and ensure channel 'SONIQ Music Playback' is active.",
+                        "In System Settings → Notifications & status bar → Origin Island / Live alerts, enable Music/Media if available on this model.",
+                        "Set Battery → Background power consumption management for SONIQ to High background usage so OS doesn't freeze MediaSession."
                     )
                 )
             }
@@ -132,7 +193,8 @@ object DeviceCompatibilityManager {
                     integrationType = OemIntegrationType.NOW_BAR,
                     osFlavorLabel = "Samsung One UI",
                     isSystemIslandSupported = sdkInt >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE,
-                    summary = "Automatic MediaSession & MediaStyle foreground playback integrates directly with Samsung Quick Panel media controls, Lock Screen Now Bar (One UI 7+), and Galaxy Watch/Buds AVRCP.",
+                    thirdPartyIslandNote = "Samsung One UI mirrors standard Android Media3 MediaSessionService notifications automatically in Quick Panel and Now Bar (One UI 7+).",
+                    summary = "Automatic Media3 MediaSessionService & MediaStyle foreground playback integrates directly with Samsung Quick Panel media controls, Lock Screen Now Bar (One UI 7+), and Galaxy Watch/Buds AVRCP.",
                     setupSteps = listOf(
                         "Keep SONIQ notifications allowed for Lock Screen & Quick Panel controls.",
                         "On One UI 7+: Settings → Lock screen and AOD → Now bar → enable Media player."
@@ -149,10 +211,11 @@ object DeviceCompatibilityManager {
                     integrationType = OemIntegrationType.HYPER_ISLAND,
                     osFlavorLabel = "Xiaomi HyperOS / MIUI",
                     isSystemIslandSupported = sdkInt >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE,
-                    summary = "SONIQ publishes MediaSession & MediaStyle notifications automatically for Control Center media tiles, Lock Screen controls, and HyperOS dynamic media notifications.",
+                    thirdPartyIslandNote = "HyperOS Control Center and dynamic media cards read standard Media3 MediaSessionService notifications when background autostart/battery restrictions allow.",
+                    summary = "SONIQ publishes Media3 MediaSessionService & MediaStyle notifications automatically for Control Center media tiles, Lock Screen controls, and HyperOS dynamic media notifications.",
                     setupSteps = listOf(
                         "Keep Notifications enabled for SONIQ in System Settings.",
-                        "Disable aggressive MIUI battery restriction so foreground playback stays active."
+                        "Set Battery saver for SONIQ to 'No restrictions' so foreground playback stays active."
                     )
                 )
             }
@@ -171,7 +234,8 @@ object DeviceCompatibilityManager {
                     integrationType = OemIntegrationType.LIVE_ALERTS,
                     osFlavorLabel = flavor,
                     isSystemIslandSupported = sdkInt >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE,
-                    summary = "SONIQ automatically connects to $flavor Live Alerts, Quick Settings media player, and Lock Screen controls via MediaSession + Foreground Service.",
+                    thirdPartyIslandNote = "$flavor Live Alerts mirrors MediaSession playback if Music/Media Live Alerts is toggled on in system settings.",
+                    summary = "SONIQ automatically connects to $flavor Live Alerts, Quick Settings media player, and Lock Screen controls via Media3 MediaSessionService.",
                     setupSteps = listOf(
                         "Keep SONIQ notifications allowed so Live Alerts can mirror active tracks.",
                         "Enable Live Alerts / Fluid Cloud in Settings → Notifications & Status Bar."
@@ -188,7 +252,8 @@ object DeviceCompatibilityManager {
                     integrationType = OemIntegrationType.STANDARD_MEDIA_SESSION,
                     osFlavorLabel = "Android $cleanRelease",
                     isSystemIslandSupported = false,
-                    summary = "Full Android MediaSession, MediaStyle notification, Lock Screen artwork, Quick Settings media player, and Bluetooth AVRCP metadata activate automatically whenever music plays.",
+                    thirdPartyIslandNote = "Standard Android device — uses native Lock Screen, Quick Settings Media Player, Notification shade, and Bluetooth AVRCP.",
+                    summary = "Full Media3 MediaSessionService, MediaStyle notification, Lock Screen artwork, Quick Settings media player, and Bluetooth AVRCP metadata activate automatically whenever music plays.",
                     setupSteps = listOf(
                         "Keep SONIQ notifications allowed for Lock Screen and Quick Settings controls.",
                         "Bluetooth headphones & car head units receive track title, artist, album, and artwork automatically."
@@ -196,6 +261,32 @@ object DeviceCompatibilityManager {
                 )
             }
         }
+    }
+
+    fun buildDiagnosticReport(
+        status: DeviceCompatibilityStatus,
+        diag: MediaSessionDiagnostics
+    ): String {
+        val p = status.profile
+        return buildString {
+            appendLine("=== SONIQ MEDIA & ORIGIN ISLAND DIAGNOSTICS ===")
+            appendLine("Device: ${p.manufacturer} ${p.model} (${p.brand})")
+            appendLine("OS: ${p.osFlavorLabel} | Android ${p.androidRelease} (SDK ${p.sdkInt})")
+            appendLine("OEM Media Feature: ${p.integrationType.capsuleFeatureName} (ROM eligible=${p.isSystemIslandSupported})")
+            appendLine("Active Audio Output: ${status.activeAudioOutput}")
+            appendLine("Notifications Allowed: ${status.notificationsEnabled} | POST_NOTIFICATIONS=${status.postNotificationsGranted} | Channel=${status.isNotificationChannelEnabled}")
+            appendLine("Battery Unrestricted: ${status.isBatteryUnrestricted}")
+            appendLine("Service Running: ${diag.isServiceRunning} | Foreground=${diag.isForegroundServiceActive}")
+            appendLine("MediaSession Active: ${diag.isMediaSessionActive} (${diag.mediaSessionType})")
+            appendLine("Metadata Published: ${diag.isMetadataPublished} | ArtworkBytes=${diag.hasArtworkData} | ArtworkUri=${diag.hasShareableArtworkUri}")
+            appendLine("Notification Posted: ${diag.isMediaNotificationPosted} (Channel=${diag.notificationChannelId})")
+            appendLine("Track: ${diag.lastTrackSummary} | State=${diag.lastPlaybackStateLabel}")
+            appendLine("Commands: ${diag.advertisedCommandsSummary}")
+            if (!diag.lastDiagnosticError.isNullOrBlank()) {
+                appendLine("Last Error: ${diag.lastDiagnosticError}")
+            }
+            appendLine("Assessment: ${p.thirdPartyIslandNote}")
+        }.trim()
     }
 
     /**
@@ -248,20 +339,42 @@ object DeviceCompatibilityManager {
             }
         } else {
             Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                data = android.net.Uri.fromParts("package", context.packageName, null)
+                data = Uri.fromParts("package", context.packageName, null)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
         }
         try {
             context.startActivity(notificationIntent)
         } catch (_: Exception) {
-            try {
-                val fallback = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                    data = android.net.Uri.fromParts("package", context.packageName, null)
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                context.startActivity(fallback)
-            } catch (_: Exception) {}
+            openAppDetailsSettings(context)
         }
+    }
+
+    fun openBatteryOptimizationSettings(context: Context) {
+        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        } else {
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.fromParts("package", context.packageName, null)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        }
+        try {
+            context.startActivity(intent)
+        } catch (_: Exception) {
+            openAppDetailsSettings(context)
+        }
+    }
+
+    fun openAppDetailsSettings(context: Context) {
+        try {
+            val fallback = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.fromParts("package", context.packageName, null)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(fallback)
+        } catch (_: Exception) {}
     }
 }

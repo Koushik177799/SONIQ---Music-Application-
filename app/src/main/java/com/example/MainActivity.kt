@@ -28,7 +28,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.ui.components.AnimatedLiquidAuroraBackground
-import com.example.ui.components.DynamicIslandView
 import com.example.ui.components.MiniPlayer
 import com.example.ui.components.SleepTimerSheet
 import com.example.ui.components.SoniqBottomNavBar
@@ -44,7 +43,6 @@ import com.example.ui.screens.scanner.ExcludedFilesScreen
 import com.example.ui.screens.scanner.SmartScannerSettingsScreen
 import com.example.ui.screens.settings.SettingsScreen
 import com.example.ui.screens.settings.SongOrderManagementScreen
-import com.example.data.model.UiInterfaceStyle
 import com.example.ui.theme.BackgroundThemeMode
 import com.example.ui.theme.CustomThemeConfig
 import com.example.ui.theme.SoniqTheme
@@ -96,7 +94,6 @@ class MainActivity : ComponentActivity() {
             val isFullPlayerOpen by viewModel.isFullPlayerOpen.collectAsState()
             val isQueueOpen by viewModel.isQueueOpen.collectAsState()
             val playbackState by viewModel.playbackState.collectAsState()
-            val isDynamicIslandExpanded by viewModel.isDynamicIslandExpanded.collectAsState()
             val isSleepTimerOpen by viewModel.isSleepTimerSheetOpen.collectAsState()
 
             val themeConfig = CustomThemeConfig(
@@ -113,7 +110,6 @@ class MainActivity : ComponentActivity() {
             // BackHandler logic for smooth gesture navigation
             BackHandler(
                 enabled = isSleepTimerOpen ||
-                    isDynamicIslandExpanded ||
                     isQueueOpen ||
                     isFullPlayerOpen ||
                     activeSubScreen != null ||
@@ -122,7 +118,6 @@ class MainActivity : ComponentActivity() {
             ) {
                 when {
                     isSleepTimerOpen -> viewModel.closeSleepTimerSheet()
-                    isDynamicIslandExpanded -> viewModel.setDynamicIslandExpanded(false)
                     isQueueOpen -> viewModel.closeQueueSheet()
                     isFullPlayerOpen -> viewModel.closeFullPlayer()
                     activeSubScreen != null -> viewModel.closeSubScreen()
@@ -215,30 +210,6 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                             }
-                        }
-
-                        // Dynamic Island-Style Floating Interactive Player (iOS 26 Interface)
-                        if (playerSettings.uiInterfaceStyle == UiInterfaceStyle.IOS_26 &&
-                            playerSettings.isDynamicIslandEnabled &&
-                            playbackState.currentTrack != null
-                        ) {
-                            DynamicIslandView(
-                                playbackState = playbackState,
-                                activeDeviceName = playbackState.audioOutputDevice,
-                                isExpanded = isDynamicIslandExpanded,
-                                onToggleExpand = { viewModel.toggleDynamicIslandExpanded() },
-                                onTogglePlayPause = { viewModel.togglePlayPause() },
-                                onNextTrack = { viewModel.playNextTrack() },
-                                onPreviousTrack = { viewModel.playPreviousTrack() },
-                                onSeekTo = { viewModel.seekTo(it) },
-                                onOpenFullPlayer = { viewModel.openFullPlayer() },
-                                onOpenDevicePicker = {
-                                    viewModel.setDynamicIslandExpanded(false)
-                                    viewModel.navigateTo(MainNavDestination.EQUALIZER)
-                                },
-                                isDark = playerSettings.isDarkMode,
-                                accentColor = playerSettings.accentTheme.primary
-                            )
                         }
 
                         // Full Player Liquid Glass Overlay

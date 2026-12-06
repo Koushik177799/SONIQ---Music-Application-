@@ -220,8 +220,6 @@ class SettingsRepository(context: Context) {
                 isAnimationsEnabled = json.optBoolean("isAnimationsEnabled", true),
                 isGradientBgEnabled = json.optBoolean("isGradientBgEnabled", true),
                 isBlurredBackgroundEnabled = json.optBoolean("isBlurredBackgroundEnabled", true),
-                isDynamicIslandEnabled = json.optBoolean("isDynamicIslandEnabled", false),
-                autoExpandDynamicIsland = json.optBoolean("autoExpandDynamicIsland", false),
                 smartScannerSettings = smartScannerSettings,
                 homeSortOption = homeSortOption,
                 customSongOrderIds = customSongOrderIds
@@ -264,8 +262,6 @@ class SettingsRepository(context: Context) {
                 put("isAnimationsEnabled", settings.isAnimationsEnabled)
                 put("isGradientBgEnabled", settings.isGradientBgEnabled)
                 put("isBlurredBackgroundEnabled", settings.isBlurredBackgroundEnabled)
-                put("isDynamicIslandEnabled", settings.isDynamicIslandEnabled)
-                put("autoExpandDynamicIsland", settings.autoExpandDynamicIsland)
 
                 val lyricsJson = JSONObject().apply {
                     put("fontSizeSp", settings.lyricsSettings.fontSizeSp.toDouble())

@@ -113,6 +113,27 @@ class AudioEngine(private val context: Context) {
                     pendingTrackRequest = null
                     boundService.playTrack(track, startPos)
                     applyVolumeAndBalance()
+                } ?: run {
+                    if (_playbackState.value.currentTrack == null) {
+                        boundService.getActiveTrack()?.let { activeTrack ->
+                            val dur = boundService.getDuration().takeIf { it > 0L } ?: activeTrack.durationMs
+                            val pos = boundService.getCurrentPosition().coerceAtLeast(0L)
+                            _playbackState.value = _playbackState.value.copy(
+                                currentTrack = activeTrack,
+                                isPlaying = boundService.isPlaying() || boundService.isPlayWhenReady(),
+                                isBuffering = boundService.isBuffering(),
+                                currentPositionMs = if (dur > 0L) pos.coerceIn(0L, dur) else pos,
+                                durationMs = dur,
+                                audioTelemetry = AudioTelemetry(
+                                    sampleRateHz = if (activeTrack.sampleRateHz > 0) activeTrack.sampleRateHz else 48000,
+                                    bitDepth = if (activeTrack.bitDepth > 0) activeTrack.bitDepth else 24,
+                                    format = activeTrack.fileFormat.ifBlank { "FLAC" },
+                                    bitrateKbps = if (activeTrack.bitrateKbps > 0) activeTrack.bitrateKbps else 920,
+                                    channels = "Stereo (2.0)"
+                                )
+                            )
+                        }
+                    }
                 }
 
                 // Check for existing audio session ID
@@ -176,7 +197,9 @@ class AudioEngine(private val context: Context) {
 
     private fun bindPlaybackService() {
         try {
-            val intent = Intent(context, MusicPlaybackService::class.java)
+            val intent = Intent(context, MusicPlaybackService::class.java).apply {
+                action = MusicPlaybackService.ACTION_LOCAL_BIND
+            }
             context.bindService(intent, serviceConnection, Context.BIND_AUTO_CREATE)
         } catch (e: Exception) {
             Log.e(TAG, "Error binding to MusicPlaybackService: ${e.message}")
@@ -431,6 +454,11 @@ class AudioEngine(private val context: Context) {
         }
         _playbackState.value = _playbackState.value.copy(repeatMode = nextMode)
         getService()?.setRepeatMode(nextMode)
+    }
+
+    fun syncQueueSnapshot(tracks: List<Track>) {
+        val state = _playbackState.value
+        getService()?.updateQueueSnapshot(tracks, state.isShuffle, state.repeatMode)
     }
 
     // =========================================================================

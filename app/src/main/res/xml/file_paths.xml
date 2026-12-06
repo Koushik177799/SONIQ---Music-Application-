@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <cache-path name="cache_updates" path="updates/" />
+    <cache-path name="artwork_cache" path="artwork_cache/" />
+    <files-path name="custom_artwork" path="custom_artwork/" />
     <external-path name="external_files" path="." />
 </paths>
