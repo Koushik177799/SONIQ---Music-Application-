@@ -17,6 +17,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
@@ -73,6 +75,9 @@ fun TrackItemRow(
     onEditArtwork: ((Track) -> Unit)? = null,
     onMarkAsRingtone: ((Track) -> Unit)? = null,
     onExcludeFromLibrary: ((Track) -> Unit)? = null,
+    onMoveUp: (() -> Unit)? = null,
+    onMoveDown: (() -> Unit)? = null,
+    hideTrackLabel: String = "Hide this song",
     modifier: Modifier = Modifier
 ) {
     var showMenu by remember { mutableStateOf(false) }
@@ -286,9 +291,29 @@ fun TrackItemRow(
                             }
                         )
                     }
+                    if (onMoveUp != null) {
+                        DropdownMenuItem(
+                            text = { Text("Move Up", fontWeight = FontWeight.SemiBold, color = neo.textPrimary) },
+                            leadingIcon = { Icon(Icons.Default.ArrowUpward, contentDescription = null, tint = neo.textPrimary) },
+                            onClick = {
+                                onMoveUp()
+                                showMenu = false
+                            }
+                        )
+                    }
+                    if (onMoveDown != null) {
+                        DropdownMenuItem(
+                            text = { Text("Move Down", fontWeight = FontWeight.SemiBold, color = neo.textPrimary) },
+                            leadingIcon = { Icon(Icons.Default.ArrowDownward, contentDescription = null, tint = neo.textPrimary) },
+                            onClick = {
+                                onMoveDown()
+                                showMenu = false
+                            }
+                        )
+                    }
                     if (onHideTrack != null) {
                         DropdownMenuItem(
-                            text = { Text("Hide this song", fontWeight = FontWeight.SemiBold, color = neo.textPrimary) },
+                            text = { Text(hideTrackLabel, fontWeight = FontWeight.SemiBold, color = neo.textPrimary) },
                             leadingIcon = { Icon(Icons.Default.VisibilityOff, contentDescription = null, tint = neo.textSecondary) },
                             onClick = {
                                 onHideTrack(track)

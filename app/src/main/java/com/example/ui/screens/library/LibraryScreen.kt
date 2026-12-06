@@ -631,9 +631,8 @@ fun LibraryScreen(
                 onAddToPlaylist = { addToPlaylistTrack = it }
             )
             LibraryBrowseSection.DOWNLOADED -> {
-                val offlineTracks = if (downloadedTracks.isNotEmpty()) downloadedTracks else allTracks
                 TrackListTab(
-                    tracks = offlineTracks,
+                    tracks = downloadedTracks,
                     viewModel = viewModel,
                     playbackState = playbackState,
                     onEditArtwork = { editingArtworkTrack = it },

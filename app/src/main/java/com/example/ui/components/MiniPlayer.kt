@@ -139,7 +139,7 @@ fun MiniPlayer(
                         // Right: Cyan Rounded-Square Play/Pause Button
                         NeoBrutalCard(
                             modifier = Modifier
-                                .size(44.dp)
+                                .size(48.dp)
                                 .testTag("mini_player_play_pause_btn"),
                             backgroundColor = neo.cyan,
                             borderColor = neo.border,

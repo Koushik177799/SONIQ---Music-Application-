@@ -59,6 +59,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -114,6 +115,7 @@ fun FullPlayerScreen(
     val lyrics by viewModel.parsedLyrics.collectAsState()
     val settings by viewModel.playerSettings.collectAsState()
     val playlists by viewModel.playlists.collectAsState()
+    val visualizerAmplitudes by viewModel.visualizerAmplitudes.collectAsState()
 
     val initialMode by viewModel.initialPlayerViewMode.collectAsState()
     // 0 = Classic Player (Reference #2), 1 = Lyrics Screen (Reference #3), 2 = Acoustic Visualizer
@@ -125,6 +127,10 @@ fun FullPlayerScreen(
     var showAudioInfoDialog by remember { mutableStateOf(false) }
     var showArtworkEditor by remember { mutableStateOf(false) }
     var showAddToPlaylist by remember { mutableStateOf(false) }
+
+    LaunchedEffect(currentTrack.id) {
+        isSeeking = false
+    }
 
     BackHandler(enabled = selectedViewMode != 0) {
         selectedViewMode = 0
@@ -298,7 +304,7 @@ fun FullPlayerScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             VisualizerView(
-                                amplitudes = playbackState.visualizerAmplitudes,
+                                amplitudes = visualizerAmplitudes,
                                 visualizerType = settings.visualizerType,
                                 modifier = Modifier.fillMaxSize(),
                                 primaryColor = neo.pink,
@@ -444,14 +450,18 @@ fun FullPlayerScreen(
                         }
 
                         // Custom Neo-Brutalist SeekBar + Timestamps
+                        val totalDurationMs = playbackState.durationMs.takeIf { it > 0L }
+                            ?: currentTrack.durationMs.coerceAtLeast(1L)
                         val currentPos = if (isSeeking) {
-                            (seekProgress * playbackState.durationMs).toLong()
+                            (seekProgress * totalDurationMs).toLong()
                         } else {
-                            playbackState.currentPositionMs
+                            playbackState.currentPositionMs.coerceIn(0L, totalDurationMs)
                         }
-                        val sliderValue = if (playbackState.durationMs > 0) {
-                            if (isSeeking) seekProgress else (playbackState.currentPositionMs.toFloat() / playbackState.durationMs.toFloat()).coerceIn(0f, 1f)
-                        } else 0f
+                        val sliderValue = if (isSeeking) {
+                            seekProgress
+                        } else {
+                            (currentPos.toFloat() / totalDurationMs.toFloat()).coerceIn(0f, 1f)
+                        }
 
                         Column(modifier = Modifier.fillMaxWidth()) {
                             NeoBrutalSeekBar(
@@ -461,7 +471,7 @@ fun FullPlayerScreen(
                                     seekProgress = p
                                 },
                                 onSeekFinished = { p ->
-                                    val targetMs = (p * playbackState.durationMs).toLong()
+                                    val targetMs = (p * totalDurationMs).toLong()
                                     viewModel.seekTo(targetMs)
                                     isSeeking = false
                                 },
@@ -482,7 +492,7 @@ fun FullPlayerScreen(
                                     color = neo.textSecondary
                                 )
                                 Text(
-                                    text = formatDuration(playbackState.durationMs),
+                                    text = formatDuration(totalDurationMs),
                                     style = MaterialTheme.typography.bodySmall.copy(
                                         fontWeight = FontWeight.SemiBold,
                                         fontSize = 13.sp

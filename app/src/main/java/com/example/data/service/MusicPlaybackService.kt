@@ -32,6 +32,12 @@ import com.example.R
 import com.example.data.audio.AlbumArtworkManager
 import com.example.data.audio.RepeatMode
 import com.example.data.model.Track
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
@@ -121,15 +127,23 @@ class MusicPlaybackService : Service() {
     // Platform MediaSession for Quick Settings & Lock Screen
     private var mediaSession: MediaSession? = null
 
+    private val serviceScope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
+
     // Track metadata
     private var currentTrack: Track? = null
-    private var lastCoverUrl: String? = null
+    private var lastAttemptedCoverUrl: String? = "__UNINITIALIZED__"
     private var cachedArtworkBitmap: Bitmap? = null
+    private var artworkLoadVersion: Long = 0L
 
-    // Notification throttle cache
+    // Notification & MediaSession throttle cache
     private var lastNotificationRebuildTime: Long = 0L
     private var lastNotificationStatePlaying: Boolean? = null
     private var lastNotificationTitle: String? = null
+    private var lastNotificationArtist: String? = null
+    private var lastMetadataKey: String? = null
+    private var lastSessionPlaying: Boolean? = null
+    private var lastSessionPositionMs: Long = -1L
+    private var lastSessionUpdateTime: Long = 0L
     private var lastAudioOutputDevice: String = "Hi-Fi Studio DAC"
 
     // Headphone disconnect receiver (Becoming Noisy)
@@ -447,18 +461,20 @@ class MusicPlaybackService : Service() {
                 .build()
 
             player.setMediaItem(mediaItem)
-            player.prepare()
             if (startPositionMs > 0) {
                 player.seekTo(startPositionMs)
             }
+            player.prepare()
+            player.playWhenReady = true
             player.play()
 
+            val resolvedDur = track.durationMs.coerceAtLeast(player.duration.takeIf { it > 0L } ?: 0L)
             updateNotification(
                 title = track.title,
                 artist = track.artist,
                 isPlaying = true,
                 album = track.album,
-                durationMs = track.durationMs,
+                durationMs = resolvedDur,
                 positionMs = startPositionMs,
                 coverUrl = track.coverUrl,
                 audioOutputDevice = lastAudioOutputDevice
@@ -471,12 +487,10 @@ class MusicPlaybackService : Service() {
 
     fun togglePlayPause() {
         val player = exoPlayer ?: return
-        if (player.isPlaying) {
+        if (player.isPlaying || player.playWhenReady) {
             pause()
-            serviceCallback?.onNotificationPause()
         } else {
             resume()
-            serviceCallback?.onNotificationPlay()
         }
     }
 
@@ -497,7 +511,13 @@ class MusicPlaybackService : Service() {
     }
 
     fun resume() {
-        exoPlayer?.play()
+        val player = exoPlayer ?: return
+        if (player.mediaItemCount == 0 && currentTrack != null) {
+            playTrack(currentTrack!!, getCurrentPosition())
+            return
+        }
+        player.playWhenReady = true
+        player.play()
         currentTrack?.let { track ->
             updateNotification(
                 title = track.title,
@@ -514,21 +534,35 @@ class MusicPlaybackService : Service() {
 
     fun seekTo(positionMs: Long) {
         exoPlayer?.let { player ->
-            val safePos = positionMs.coerceIn(0L, getDuration().coerceAtLeast(1L))
+            val maxDur = maxOf(getDuration(), currentTrack?.durationMs ?: 0L, 1L)
+            val safePos = positionMs.coerceIn(0L, maxDur)
             player.seekTo(safePos)
+            lastSessionPositionMs = -1L
+            currentTrack?.let { track ->
+                updateNotification(
+                    title = track.title,
+                    artist = track.artist,
+                    isPlaying = player.isPlaying || player.playWhenReady,
+                    album = track.album,
+                    durationMs = maxDur,
+                    positionMs = safePos,
+                    coverUrl = track.coverUrl,
+                    audioOutputDevice = lastAudioOutputDevice
+                )
+            }
         }
     }
 
     fun setRepeatMode(mode: RepeatMode) {
         exoPlayer?.repeatMode = when (mode) {
-            RepeatMode.OFF -> Player.REPEAT_MODE_OFF
-            RepeatMode.ALL -> Player.REPEAT_MODE_ALL
             RepeatMode.ONE -> Player.REPEAT_MODE_ONE
+            RepeatMode.OFF, RepeatMode.ALL -> Player.REPEAT_MODE_OFF
         }
     }
 
     fun setShuffle(isShuffle: Boolean) {
-        exoPlayer?.shuffleModeEnabled = isShuffle
+        // Queue shuffle order is managed by SoniqViewModel; keep single-item ExoPlayer unshuffled
+        exoPlayer?.shuffleModeEnabled = false
     }
 
     fun setVolume(volume: Float) {
@@ -544,6 +578,8 @@ class MusicPlaybackService : Service() {
     fun getDuration(): Long = exoPlayer?.duration?.takeIf { it > 0 } ?: (currentTrack?.durationMs ?: 0L)
 
     fun isPlaying(): Boolean = exoPlayer?.isPlaying ?: false
+
+    fun isPlayWhenReady(): Boolean = exoPlayer?.playWhenReady == true
 
     fun isBuffering(): Boolean = exoPlayer?.playbackState == Player.STATE_BUFFERING
 
@@ -563,61 +599,129 @@ class MusicPlaybackService : Service() {
         coverUrl: String? = null,
         audioOutputDevice: String = "Hi-Fi Studio DAC"
     ) {
-        lastAudioOutputDevice = audioOutputDevice
+        updateNotificationInternal(
+            title = title,
+            artist = artist,
+            isPlaying = isPlaying,
+            album = album,
+            durationMs = durationMs,
+            positionMs = positionMs,
+            coverUrl = coverUrl,
+            audioOutputDevice = audioOutputDevice,
+            forceArtworkRefresh = false
+        )
+    }
 
-        // Resolve or reuse artwork Bitmap
-        if (coverUrl != lastCoverUrl || cachedArtworkBitmap == null) {
-            lastCoverUrl = coverUrl
-            cachedArtworkBitmap = AlbumArtworkManager.loadArtworkBitmap(this, coverUrl, targetSize = 512)
+    private fun updateNotificationInternal(
+        title: String,
+        artist: String,
+        isPlaying: Boolean,
+        album: String,
+        durationMs: Long,
+        positionMs: Long,
+        coverUrl: String?,
+        audioOutputDevice: String,
+        forceArtworkRefresh: Boolean
+    ) {
+        lastAudioOutputDevice = audioOutputDevice
+        val normalizedCover = coverUrl ?: ""
+        val now = System.currentTimeMillis()
+
+        // Load artwork off the Main thread only when coverUrl changes
+        if (normalizedCover != lastAttemptedCoverUrl) {
+            lastAttemptedCoverUrl = normalizedCover
+            cachedArtworkBitmap = null
+            if (normalizedCover.isNotBlank()) {
+                val version = ++artworkLoadVersion
+                serviceScope.launch {
+                    val bmp = withContext(Dispatchers.IO) {
+                        AlbumArtworkManager.loadArtworkBitmap(this@MusicPlaybackService, normalizedCover, targetSize = 512)
+                    }
+                    if (version == artworkLoadVersion && bmp != null) {
+                        cachedArtworkBitmap = bmp
+                        lastMetadataKey = null
+                        updateNotificationInternal(
+                            title = title,
+                            artist = artist,
+                            isPlaying = isPlaying,
+                            album = album,
+                            durationMs = durationMs,
+                            positionMs = getCurrentPosition().takeIf { it > 0L } ?: positionMs,
+                            coverUrl = coverUrl,
+                            audioOutputDevice = audioOutputDevice,
+                            forceArtworkRefresh = true
+                        )
+                    }
+                }
+            }
         }
         val artwork = cachedArtworkBitmap
 
-        // 1. Update Android MediaSession for Quick Settings Media Player & Lock Screen
+        // 1. Update Android MediaSession only on state/metadata changes or periodic sync
         try {
             mediaSession?.let { session ->
-                val stateBuilder = PlaybackState.Builder()
-                    .setActions(
-                        PlaybackState.ACTION_PLAY or
-                                PlaybackState.ACTION_PAUSE or
-                                PlaybackState.ACTION_PLAY_PAUSE or
-                                PlaybackState.ACTION_SKIP_TO_NEXT or
-                                PlaybackState.ACTION_SKIP_TO_PREVIOUS or
-                                PlaybackState.ACTION_SEEK_TO or
-                                PlaybackState.ACTION_STOP
-                    )
-                    .setState(
-                        if (isPlaying) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED,
-                        positionMs,
-                        if (isPlaying) 1.0f else 0.0f
-                    )
-                session.setPlaybackState(stateBuilder.build())
+                val posJump = kotlin.math.abs(positionMs - lastSessionPositionMs) > 1500L
+                val shouldUpdateSessionState = (lastSessionPlaying != isPlaying) ||
+                        lastSessionPositionMs < 0L ||
+                        posJump ||
+                        (now - lastSessionUpdateTime > 2000L)
 
-                val metadataBuilder = MediaMetadata.Builder()
-                    .putString(MediaMetadata.METADATA_KEY_TITLE, title)
-                    .putString(MediaMetadata.METADATA_KEY_ARTIST, artist)
-                    .putString(MediaMetadata.METADATA_KEY_ALBUM, album)
-                    .putString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE, title)
-                    .putString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE, artist)
-                    .putString(MediaMetadata.METADATA_KEY_DISPLAY_DESCRIPTION, album)
-                    .putLong(MediaMetadata.METADATA_KEY_DURATION, durationMs)
+                if (shouldUpdateSessionState) {
+                    lastSessionPlaying = isPlaying
+                    lastSessionPositionMs = positionMs
+                    lastSessionUpdateTime = now
 
-                if (artwork != null) {
-                    metadataBuilder.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, artwork)
-                    metadataBuilder.putBitmap(MediaMetadata.METADATA_KEY_ART, artwork)
-                    metadataBuilder.putBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON, artwork)
+                    val stateBuilder = PlaybackState.Builder()
+                        .setActions(
+                            PlaybackState.ACTION_PLAY or
+                                    PlaybackState.ACTION_PAUSE or
+                                    PlaybackState.ACTION_PLAY_PAUSE or
+                                    PlaybackState.ACTION_SKIP_TO_NEXT or
+                                    PlaybackState.ACTION_SKIP_TO_PREVIOUS or
+                                    PlaybackState.ACTION_SEEK_TO or
+                                    PlaybackState.ACTION_STOP
+                        )
+                        .setState(
+                            if (isPlaying) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED,
+                            positionMs,
+                            if (isPlaying) 1.0f else 0.0f
+                        )
+                    session.setPlaybackState(stateBuilder.build())
                 }
-                session.setMetadata(metadataBuilder.build())
-                session.isActive = true
+
+                val metaKey = "$title|$artist|$album|$durationMs|${artwork != null}"
+                if (metaKey != lastMetadataKey) {
+                    lastMetadataKey = metaKey
+                    val metadataBuilder = MediaMetadata.Builder()
+                        .putString(MediaMetadata.METADATA_KEY_TITLE, title)
+                        .putString(MediaMetadata.METADATA_KEY_ARTIST, artist)
+                        .putString(MediaMetadata.METADATA_KEY_ALBUM, album)
+                        .putString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE, title)
+                        .putString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE, artist)
+                        .putString(MediaMetadata.METADATA_KEY_DISPLAY_DESCRIPTION, album)
+                        .putLong(MediaMetadata.METADATA_KEY_DURATION, durationMs)
+
+                    if (artwork != null) {
+                        metadataBuilder.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, artwork)
+                        metadataBuilder.putBitmap(MediaMetadata.METADATA_KEY_ART, artwork)
+                        metadataBuilder.putBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON, artwork)
+                    }
+                    session.setMetadata(metadataBuilder.build())
+                }
+                if (!session.isActive) {
+                    session.isActive = true
+                }
             }
         } catch (e: Exception) {
             Log.w(TAG, "MediaSession update failed: ${e.message}")
         }
 
-        // Throttle notification rebuilds (~1.5s interval or on state change)
-        val now = System.currentTimeMillis()
-        val shouldRebuild = (isPlaying != lastNotificationStatePlaying) ||
+        // Throttle notification rebuilds
+        val shouldRebuild = forceArtworkRefresh ||
+                (isPlaying != lastNotificationStatePlaying) ||
                 (title != lastNotificationTitle) ||
-                (now - lastNotificationRebuildTime > 1500L)
+                (artist != lastNotificationArtist) ||
+                (now - lastNotificationRebuildTime > 2000L)
 
         if (!shouldRebuild && lastNotificationStatePlaying != null) {
             return
@@ -626,6 +730,7 @@ class MusicPlaybackService : Service() {
         lastNotificationRebuildTime = now
         lastNotificationStatePlaying = isPlaying
         lastNotificationTitle = title
+        lastNotificationArtist = artist
 
         // 2. Build Native MediaStyle Notification
         val openAppIntent = Intent(this, MainActivity::class.java).apply {
@@ -720,6 +825,7 @@ class MusicPlaybackService : Service() {
     override fun onDestroy() {
         super.onDestroy()
         currentServiceInstance = null
+        serviceScope.cancel()
         try {
             unregisterReceiver(noisyReceiver)
         } catch (_: Exception) {}

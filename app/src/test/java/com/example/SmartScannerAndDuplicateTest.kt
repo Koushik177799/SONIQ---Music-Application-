@@ -302,4 +302,43 @@ class SmartScannerAndDuplicateTest {
         val ignored = DuplicateDetectionEngine.detectDuplicates(listOf(a, b), setOf(sig))
         assertTrue(ignored.isEmpty())
     }
+
+    @Test
+    fun testWhatsAppRecordingAndUnknownArtistRingtoneAreExcluded() {
+        val whatsappClip = AudioScanCandidate(
+            id = "wa_clip_1",
+            title = "AUD-20261113-WA0015_20261113163340",
+            artist = "Unknown Artist",
+            album = "Downloads",
+            durationMs = 42_000L,
+            audioUrl = "content://media/external/audio/media/901",
+            filePath = "/storage/emulated/0/Download/AUD-20261113-WA0015_20261113163340.mp3",
+            fileName = "AUD-20261113-WA0015_20261113163340.mp3",
+            folderPath = "/storage/emulated/0/Download",
+            folderName = "Download",
+            fileFormat = "MP3",
+            isMusic = true
+        )
+        val waRes = SmartAudioClassifier.classify(whatsappClip, defaultSettings)
+        assertFalse("WhatsApp audio filename must be excluded", waRes.isIncluded)
+        assertEquals(ExclusionCategory.VOICE_RECORDING, waRes.category)
+
+        val unknownArtistRingtone = AudioScanCandidate(
+            id = "rt_unknown_1",
+            title = "True_Detective_Ringtone_Full",
+            artist = "Unknown Artist",
+            album = "Download",
+            durationMs = 34_000L,
+            audioUrl = "content://media/external/audio/media/902",
+            filePath = "/storage/emulated/0/Download/True_Detective_Ringtone_Full.mp3",
+            fileName = "True_Detective_Ringtone_Full.mp3",
+            folderPath = "/storage/emulated/0/Download",
+            folderName = "Download",
+            fileFormat = "MP3",
+            isMusic = true
+        )
+        val rtRes = SmartAudioClassifier.classify(unknownArtistRingtone, defaultSettings)
+        assertFalse("Ringtone file with Unknown Artist must be excluded", rtRes.isIncluded)
+        assertEquals(ExclusionCategory.RINGTONE, rtRes.category)
+    }
 }

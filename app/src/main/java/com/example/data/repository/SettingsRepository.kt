@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import com.example.data.model.ArtworkStyle
 import com.example.data.model.CustomAppIcon
 import com.example.data.model.EqualizerBandsMode
+import com.example.data.model.HomeSortOption
 import com.example.data.model.ListeningStatistics
 import com.example.data.model.LyricsAlignment
 import com.example.data.model.LyricsCustomizationSettings
@@ -175,6 +176,17 @@ class SettingsRepository(context: Context) {
                 SmartScannerSettings()
             }
 
+            val homeSortOption = try {
+                HomeSortOption.valueOf(json.optString("homeSortOption", HomeSortOption.RECENTLY_ADDED.name))
+            } catch (_: Exception) { HomeSortOption.RECENTLY_ADDED }
+
+            val customOrderArr = json.optJSONArray("customSongOrderIds")
+            val customSongOrderIds = if (customOrderArr != null) {
+                List(customOrderArr.length()) { idx -> customOrderArr.optString(idx) }
+                    .filter { it.isNotBlank() }
+                    .distinct()
+            } else emptyList()
+
             PlayerSettings(
                 uiInterfaceStyle = uiInterfaceStyle,
                 themePalette = themePalette,
@@ -210,7 +222,9 @@ class SettingsRepository(context: Context) {
                 isBlurredBackgroundEnabled = json.optBoolean("isBlurredBackgroundEnabled", true),
                 isDynamicIslandEnabled = json.optBoolean("isDynamicIslandEnabled", false),
                 autoExpandDynamicIsland = json.optBoolean("autoExpandDynamicIsland", false),
-                smartScannerSettings = smartScannerSettings
+                smartScannerSettings = smartScannerSettings,
+                homeSortOption = homeSortOption,
+                customSongOrderIds = customSongOrderIds
             )
         } catch (_: Exception) {
             PlayerSettings()
@@ -288,6 +302,8 @@ class SettingsRepository(context: Context) {
                     put("excludedFolderPaths", JSONArray(scanner.excludedFolderPaths))
                 }
                 put("smartScannerSettings", scannerJson)
+                put("homeSortOption", settings.homeSortOption.name)
+                put("customSongOrderIds", JSONArray(settings.customSongOrderIds.distinct()))
             }
 
             prefs.edit().putString(KEY_SETTINGS_JSON, json.toString()).apply()

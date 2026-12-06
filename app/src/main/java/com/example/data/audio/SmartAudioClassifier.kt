@@ -84,7 +84,11 @@ object SmartAudioClassifier {
 
     // Strict filename prefixes/patterns typical of device-generated tones or recordings
     private val RECORDING_FILENAME_REGEX = Regex(
-        "^(rec[_-]?\\d+|ptt[-_]\\d+|aud[-_]\\d+[-_]wa|voice[_-]?note[_-]?\\d*|call[_-]rec.*|recording[_-]?\\d+)$",
+        "^(rec[_-]?\\d+.*|ptt[-_]\\d+.*|aud[-_]\\d{6,8}[-_]wa\\d*.*|wa\\d{4,}[-_].*|voice[_-]?note.*|call[_-]rec.*|recording[_-]?\\d+.*)$",
+        RegexOption.IGNORE_CASE
+    )
+    private val TONE_KEYWORD_REGEX = Regex(
+        "(^|[_\\-.\\s])(ringtone|notification[_\\s-]?tone|message[_\\s-]?tone|alarm[_\\s-]?tone|system[_\\s-]?sound)([_\\-.\\s]|$)",
         RegexOption.IGNORE_CASE
     )
     private val SYSTEM_SFX_FILENAME_REGEX = Regex(
@@ -355,18 +359,42 @@ object SmartAudioClassifier {
             )
         }
 
-        // 6. Cautious non-music / voice / SFX checks (MUST NOT falsely exclude genuine music!)
+        // 6. Cautious non-music / voice / ringtone / SFX checks (MUST NOT falsely exclude genuine songs!)
         val baseName = candidate.fileName.substringBeforeLast(".").ifBlank { candidate.title }
-        if (!inTrustedMusicFolder && !candidate.isMusic) {
-            if (settings.excludeVoiceRecordings && RECORDING_FILENAME_REGEX.matches(baseName)) {
+        val rawCombinedName = "${candidate.fileName} ${candidate.title}"
+
+        // Exclude unmistakable device/WhatsApp voice recordings (e.g. AUD-20261113-WA0015, PTT-..., REC_...)
+        if (settings.excludeVoiceRecordings && !isInIncludedFolder &&
+            RECORDING_FILENAME_REGEX.matches(baseName) &&
+            (!inTrustedMusicFolder || isUnknownMeta(candidate.artist))
+        ) {
+            return AudioClassificationResult(
+                isIncluded = false,
+                category = ExclusionCategory.VOICE_RECORDING,
+                reason = "Matches voice/WhatsApp recording naming pattern",
+                hasMissingMetadata = hasMissingMetadata,
+                flagsSummary = flagsSummary
+            )
+        }
+
+        // Exclude files explicitly named as ringtone/notification/alarm tone when artist metadata is missing/unknown
+        if (!isInIncludedFolder && isUnknownMeta(candidate.artist) &&
+            (!inTrustedMusicFolder || candidate.durationMs < 75_000L)
+        ) {
+            if (settings.excludeRingtones &&
+                (TONE_KEYWORD_REGEX.containsMatchIn(rawCombinedName) || candidate.album.equals("Ringtones", ignoreCase = true))
+            ) {
                 return AudioClassificationResult(
                     isIncluded = false,
-                    category = ExclusionCategory.VOICE_RECORDING,
-                    reason = "Matches voice/call recording naming pattern",
+                    category = ExclusionCategory.RINGTONE,
+                    reason = "Tone filename with missing artist metadata",
                     hasMissingMetadata = hasMissingMetadata,
                     flagsSummary = flagsSummary
                 )
             }
+        }
+
+        if (!inTrustedMusicFolder && !candidate.isMusic) {
             if (settings.excludeSystemSounds && SYSTEM_SFX_FILENAME_REGEX.matches(baseName) && candidate.durationMs < 35_000L) {
                 return AudioClassificationResult(
                     isIncluded = false,

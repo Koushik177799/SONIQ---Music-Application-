@@ -368,9 +368,16 @@ fun PlaylistDetailScreen(
                             onDownload = { viewModel.downloadTrack(track) },
                             onRemoveDownload = { viewModel.removeDownload(track.id) },
                             onEditArtwork = { editingArtworkTrack = it },
+                            onMoveUp = if (!playlist.isSmart && index > 0) {
+                                { viewModel.reorderPlaylistTracks(playlist.id, index, index - 1) }
+                            } else null,
+                            onMoveDown = if (!playlist.isSmart && index < playlistTracks.lastIndex) {
+                                { viewModel.reorderPlaylistTracks(playlist.id, index, index + 1) }
+                            } else null,
                             onHideTrack = if (!playlist.isSmart) {
                                 { viewModel.removeTrackFromPlaylist(playlist.id, track.id) }
-                            } else null
+                            } else null,
+                            hideTrackLabel = "Remove from Playlist"
                         )
                     }
                 }

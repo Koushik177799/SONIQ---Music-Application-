@@ -23,6 +23,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.FilterList
@@ -32,12 +34,14 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -50,6 +54,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import com.example.data.model.HomeSortOption
 import com.example.data.model.Track
 import com.example.data.model.UserOverrideDecision
 import com.example.ui.components.AddToPlaylistDialog
@@ -84,13 +91,15 @@ fun HomeScreen(
 ) {
     val neo = MaterialTheme.neoBrutal
     val allTracks by viewModel.allTracks.collectAsState()
-    val recentlyPlayed by viewModel.recentlyPlayedTracks.collectAsState()
+    val sortedHomeTracks by viewModel.sortedHomeTracks.collectAsState()
+    val playerSettings by viewModel.playerSettings.collectAsState()
     val playlists by viewModel.playlists.collectAsState()
     val playbackState by viewModel.playbackState.collectAsState()
     val isScanning by viewModel.isScanning.collectAsState()
 
     var selectedCategory by remember { mutableStateOf<String?>(null) }
     var showOverflowMenu by remember { mutableStateOf(false) }
+    var showSortDialog by remember { mutableStateOf(false) }
     var editingArtworkTrack by remember { mutableStateOf<Track?>(null) }
     var addToPlaylistTrack by remember { mutableStateOf<Track?>(null) }
 
@@ -102,16 +111,11 @@ fun HomeScreen(
         }
     }
 
-    val filteredTracks = remember(allTracks, recentlyPlayed, selectedCategory) {
-        val baseList = if (recentlyPlayed.isNotEmpty() && selectedCategory == null) {
-            (recentlyPlayed + allTracks).distinctBy { it.id }
-        } else {
-            allTracks
-        }
-        val cat = selectedCategory ?: return@remember baseList
+    val filteredTracks = remember(sortedHomeTracks, selectedCategory) {
+        val cat = selectedCategory ?: return@remember sortedHomeTracks
         val keywords = DEFAULT_HOME_CATEGORIES.find { it.label == cat }?.keywords
             ?: listOf(cat.lowercase())
-        baseList.filter { track ->
+        sortedHomeTracks.filter { track ->
             val searchable = "${track.genre} ${track.title} ${track.album} ${track.artist}".lowercase()
             keywords.any { kw -> searchable.contains(kw) }
         }
@@ -217,6 +221,25 @@ fun HomeScreen(
                         onDismissRequest = { showOverflowMenu = false },
                         modifier = Modifier.background(neo.card)
                     ) {
+                        DropdownMenuItem(
+                            text = {
+                                Column {
+                                    Text("Sort", fontWeight = FontWeight.SemiBold, color = neo.textPrimary)
+                                    Text(
+                                        playerSettings.homeSortOption.displayName,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = neo.pink,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            },
+                            leadingIcon = { Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = null, tint = neo.pink) },
+                            onClick = {
+                                showOverflowMenu = false
+                                showSortDialog = true
+                            },
+                            modifier = Modifier.testTag("home_menu_sort_btn")
+                        )
                         DropdownMenuItem(
                             text = { Text("Shuffle All (${allTracks.size})", fontWeight = FontWeight.SemiBold, color = neo.textPrimary) },
                             leadingIcon = { Icon(Icons.Default.Shuffle, contentDescription = null, tint = neo.pink) },
@@ -436,6 +459,99 @@ fun HomeScreen(
             onResetArtwork = {
                 viewModel.removeCustomArtwork(track.id, track.album, track.artist)
                 editingArtworkTrack = null
+            }
+        )
+    }
+
+    if (showSortDialog) {
+        AlertDialog(
+            onDismissRequest = { showSortDialog = false },
+            containerColor = neo.card,
+            titleContentColor = neo.textPrimary,
+            textContentColor = neo.textPrimary,
+            title = {
+                Text(
+                    text = "Sort Songs",
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold)
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    HomeSortOption.entries.forEach { option ->
+                        val isSelected = playerSettings.homeSortOption == option
+                        NeoBrutalCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("sort_option_${option.name.lowercase()}"),
+                            backgroundColor = if (isSelected) neo.yellow else neo.background,
+                            cornerRadius = 12.dp,
+                            shadowOffsetX = 2.dp,
+                            shadowOffsetY = 3.dp,
+                            onClick = {
+                                viewModel.setHomeSortOption(option)
+                                showSortDialog = false
+                            }
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = option.displayName,
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold
+                                    ),
+                                    color = if (isSelected) neo.onYellow else neo.textPrimary
+                                )
+                                if (isSelected) {
+                                    Icon(
+                                        imageVector = Icons.Default.Check,
+                                        contentDescription = "${option.displayName} selected",
+                                        tint = neo.onYellow,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(4.dp))
+                    NeoBrutalCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("sort_manage_custom_order_btn"),
+                        backgroundColor = neo.cyan,
+                        cornerRadius = 12.dp,
+                        shadowOffsetX = 2.dp,
+                        shadowOffsetY = 3.dp,
+                        onClick = {
+                            showSortDialog = false
+                            viewModel.openSubScreen(SoniqSubScreen.SONG_ORDER_MANAGEMENT)
+                        }
+                    ) {
+                        Text(
+                            text = "Manage Custom Order",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                            color = neo.onCyan,
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .padding(vertical = 12.dp)
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showSortDialog = false }) {
+                    Text("Close", fontWeight = FontWeight.Bold, color = neo.textPrimary)
+                }
             }
         )
     }

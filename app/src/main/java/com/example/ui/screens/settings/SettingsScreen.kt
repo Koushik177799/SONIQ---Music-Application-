@@ -527,6 +527,43 @@ fun SettingsScreen(
                     }
                 }
 
+                NeoBrutalCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_song_order_btn"),
+                    backgroundColor = neo.card,
+                    cornerRadius = 14.dp,
+                    shadowOffsetX = 2.dp,
+                    shadowOffsetY = 3.dp,
+                    onClick = { viewModel.openSubScreen(SoniqSubScreen.SONG_ORDER_MANAGEMENT) }
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Song Order Management",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                color = neo.textPrimary
+                            )
+                            Text(
+                                text = "Home sort: ${settings.homeSortOption.displayName} • Drag & drop custom order",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = neo.textSecondary
+                            )
+                        }
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowForward,
+                            contentDescription = "Open Song Order Management",
+                            tint = neo.textPrimary
+                        )
+                    }
+                }
+
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     NeoBrutalCard(
                         modifier = Modifier
@@ -754,7 +791,7 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column {
-                        Text("SONIQ v1.0.0", fontWeight = FontWeight.ExtraBold, color = neo.textPrimary)
+                        Text("SONIQ v2.0", fontWeight = FontWeight.ExtraBold, color = neo.textPrimary)
                         Text("Stable Offline Release", style = MaterialTheme.typography.bodySmall, color = neo.textSecondary)
                     }
                     NeoBrutalPillBadge(
@@ -765,7 +802,7 @@ fun SettingsScreen(
                         cornerRadius = 10.dp,
                         horizontalPadding = 12.dp,
                         verticalPadding = 8.dp,
-                        onClick = { viewModel.checkForUpdates(forceAvailable = true) },
+                        onClick = { viewModel.checkForUpdates(forceAvailable = false) },
                         modifier = Modifier.testTag("check_updates_btn")
                     )
                 }

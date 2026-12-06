@@ -162,6 +162,19 @@ data class SmartScannerSettings(
     val excludedFolderPaths: List<String> = emptyList()
 )
 
+enum class HomeSortOption(val displayName: String) {
+    RECENTLY_ADDED("Recently Added"),
+    RECENTLY_PLAYED("Recently Played"),
+    TITLE_ASC("Song Name (A–Z)"),
+    TITLE_DESC("Song Name (Z–A)"),
+    ARTIST_ASC("Artist Name (A–Z)"),
+    ARTIST_DESC("Artist Name (Z–A)"),
+    ALBUM_ASC("Album Name (A–Z)"),
+    DURATION_ASC("Duration (Shortest First)"),
+    DURATION_DESC("Duration (Longest First)"),
+    CUSTOM_ORDER("Custom Order")
+}
+
 data class PlayerSettings(
     val uiInterfaceStyle: UiInterfaceStyle = UiInterfaceStyle.IOS_26,
     val themePalette: ThemePaletteOption = ThemePaletteOption.CLASSIC_80S_VOX,
@@ -199,7 +212,9 @@ data class PlayerSettings(
     val isBlurredBackgroundEnabled: Boolean = true,
     val isDynamicIslandEnabled: Boolean = false,
     val autoExpandDynamicIsland: Boolean = false,
-    val smartScannerSettings: SmartScannerSettings = SmartScannerSettings()
+    val smartScannerSettings: SmartScannerSettings = SmartScannerSettings(),
+    val homeSortOption: HomeSortOption = HomeSortOption.RECENTLY_ADDED,
+    val customSongOrderIds: List<String> = emptyList()
 )
 
 data class ListeningStatistics(

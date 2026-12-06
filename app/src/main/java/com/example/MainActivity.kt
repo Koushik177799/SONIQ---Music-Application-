@@ -43,6 +43,7 @@ import com.example.ui.screens.scanner.DuplicateSongsScreen
 import com.example.ui.screens.scanner.ExcludedFilesScreen
 import com.example.ui.screens.scanner.SmartScannerSettingsScreen
 import com.example.ui.screens.settings.SettingsScreen
+import com.example.ui.screens.settings.SongOrderManagementScreen
 import com.example.data.model.UiInterfaceStyle
 import com.example.ui.theme.BackgroundThemeMode
 import com.example.ui.theme.CustomThemeConfig
@@ -190,6 +191,12 @@ class MainActivity : ComponentActivity() {
                                             onBack = { viewModel.closeSubScreen() }
                                         )
                                     }
+                                    subScreen == SoniqSubScreen.SONG_ORDER_MANAGEMENT -> {
+                                        SongOrderManagementScreen(
+                                            viewModel = viewModel,
+                                            onBack = { viewModel.closeSubScreen() }
+                                        )
+                                    }
                                     playlist != null -> {
                                         PlaylistDetailScreen(
                                             playlist = playlist,
@@ -225,6 +232,10 @@ class MainActivity : ComponentActivity() {
                                 onPreviousTrack = { viewModel.playPreviousTrack() },
                                 onSeekTo = { viewModel.seekTo(it) },
                                 onOpenFullPlayer = { viewModel.openFullPlayer() },
+                                onOpenDevicePicker = {
+                                    viewModel.setDynamicIslandExpanded(false)
+                                    viewModel.navigateTo(MainNavDestination.EQUALIZER)
+                                },
                                 isDark = playerSettings.isDarkMode,
                                 accentColor = playerSettings.accentTheme.primary
                             )

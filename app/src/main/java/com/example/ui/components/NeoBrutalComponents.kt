@@ -4,8 +4,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,6 +42,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -324,41 +326,43 @@ fun NeoBrutalSeekBar(
     var dragProgress by remember { mutableFloatStateOf(progress) }
     var isDragging by remember { mutableStateOf(false) }
 
+    val latestProgress by rememberUpdatedState(progress)
+    val latestOnSeekingChange by rememberUpdatedState(onSeekingChange)
+    val latestOnSeekFinished by rememberUpdatedState(onSeekFinished)
+
     val displayProgress = (if (isDragging) dragProgress else progress).coerceIn(0f, 1f)
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(44.dp)
+            .height(48.dp)
             .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
             .pointerInput(Unit) {
-                detectTapGestures { offset ->
-                    val p = (offset.x / widthPx).coerceIn(0f, 1f)
-                    onSeekingChange(true, p)
-                    onSeekFinished(p)
-                }
-            }
-            .pointerInput(Unit) {
-                detectHorizontalDragGestures(
-                    onDragStart = { offset ->
-                        isDragging = true
-                        dragProgress = (offset.x / widthPx).coerceIn(0f, 1f)
-                        onSeekingChange(true, dragProgress)
-                    },
-                    onHorizontalDrag = { change, _ ->
-                        change.consume()
-                        dragProgress = (change.position.x / widthPx).coerceIn(0f, 1f)
-                        onSeekingChange(true, dragProgress)
-                    },
-                    onDragEnd = {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    down.consume()
+                    var latestP = (down.position.x / widthPx).coerceIn(0f, 1f)
+                    isDragging = true
+                    dragProgress = latestP
+                    latestOnSeekingChange(true, latestP)
+
+                    var completedNormally = false
+                    try {
+                        completedNormally = drag(down.id) { change ->
+                            change.consume()
+                            latestP = (change.position.x / widthPx).coerceIn(0f, 1f)
+                            dragProgress = latestP
+                            latestOnSeekingChange(true, latestP)
+                        }
+                    } finally {
                         isDragging = false
-                        onSeekFinished(dragProgress)
-                    },
-                    onDragCancel = {
-                        isDragging = false
-                        onSeekingChange(false, progress)
+                        if (completedNormally) {
+                            latestOnSeekFinished(latestP)
+                        } else {
+                            latestOnSeekingChange(false, latestProgress)
+                        }
                     }
-                )
+                }
             },
         contentAlignment = Alignment.Center
     ) {

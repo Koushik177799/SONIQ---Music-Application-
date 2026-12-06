@@ -89,6 +89,7 @@ fun EqualizerScreen(
     modifier: Modifier = Modifier
 ) {
     val playbackState by viewModel.playbackState.collectAsState()
+    val visualizerAmplitudes by viewModel.visualizerAmplitudes.collectAsState()
     val customPresets by viewModel.customPresets.collectAsState()
     val playerSettings by viewModel.playerSettings.collectAsState()
     val clipboardManager = LocalClipboardManager.current
@@ -261,7 +262,7 @@ fun EqualizerScreen(
                         .height(85.dp)
                 ) {
                     VisualizerView(
-                        amplitudes = playbackState.visualizerAmplitudes,
+                        amplitudes = visualizerAmplitudes,
                         visualizerType = playerSettings.visualizerType,
                         modifier = Modifier.fillMaxSize(),
                         primaryColor = MaterialTheme.colorScheme.primary
@@ -326,7 +327,9 @@ fun EqualizerScreen(
                     // Reset flat button
                     TextButton(
                         onClick = {
-                            val neutralPreset = customPresets.firstOrNull { it.name.equals("Normal", ignoreCase = true) }
+                            val neutralPreset = customPresets.firstOrNull {
+                                it.name.equals("Flat", ignoreCase = true) || it.name.equals("Normal", ignoreCase = true)
+                            }
                             if (neutralPreset != null) {
                                 viewModel.applyPreset(neutralPreset)
                             } else {

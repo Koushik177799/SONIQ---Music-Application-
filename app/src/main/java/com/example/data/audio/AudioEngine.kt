@@ -13,9 +13,11 @@ import android.util.Log
 import com.example.data.model.AudioTelemetry
 import com.example.data.model.Track
 import com.example.data.service.MusicPlaybackService
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -71,9 +73,10 @@ class AudioEngine(private val context: Context) {
         private const val TAG = "AudioEngine"
     }
 
-    private val scope = CoroutineScope(Dispatchers.Main + Job())
+    private val scope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
     private var playbackService: MusicPlaybackService? = null
     private var isServiceBound = false
+    private var pendingTrackRequest: Pair<Track, Long>? = null
 
     // Audio Effects (attached to ExoPlayer's audioSessionId)
     private var equalizer: Equalizer? = null
@@ -84,6 +87,9 @@ class AudioEngine(private val context: Context) {
     private val _playbackState = MutableStateFlow(PlaybackState())
     val playbackState: StateFlow<PlaybackState> = _playbackState.asStateFlow()
 
+    private val _visualizerAmplitudes = MutableStateFlow(List(16) { 0.1f })
+    val visualizerAmplitudes: StateFlow<List<Float>> = _visualizerAmplitudes.asStateFlow()
+
     private var positionUpdateJob: Job? = null
     private var visualizerJob: Job? = null
     private var sleepTimerJob: Job? = null
@@ -93,12 +99,19 @@ class AudioEngine(private val context: Context) {
     private val serviceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
             if (service is MusicPlaybackService.LocalBinder) {
-                playbackService = service.getService()
+                val boundService = service.getService()
+                playbackService = boundService
                 isServiceBound = true
                 Log.d(TAG, "Connected to MusicPlaybackService with ExoPlayer")
 
+                pendingTrackRequest?.let { (track, startPos) ->
+                    pendingTrackRequest = null
+                    boundService.playTrack(track, startPos)
+                    applyVolumeAndBalance()
+                }
+
                 // Check for existing audio session ID
-                val sessionId = playbackService?.getAudioSessionId() ?: 0
+                val sessionId = boundService.getAudioSessionId()
                 if (sessionId > 0 && sessionId != currentAudioSessionId) {
                     initAudioEffects(sessionId)
                 }
@@ -132,6 +145,26 @@ class AudioEngine(private val context: Context) {
     }
 
     /**
+     * Applies saved DSP settings on app launch before playback begins.
+     */
+    fun applyInitialDspSettings(
+        bassStrength: Int,
+        trebleStrength: Int,
+        virtualizerStrength: Int,
+        stereoBalance: Float,
+        preampGainDb: Float
+    ) {
+        _playbackState.value = _playbackState.value.copy(
+            bassBoostStrength = bassStrength.coerceIn(0, 1000),
+            trebleBoostStrength = trebleStrength.coerceIn(0, 1000),
+            virtualizerStrength = virtualizerStrength.coerceIn(0, 1000),
+            stereoBalance = stereoBalance.coerceIn(-1f, 1f),
+            preampGainDb = preampGainDb.coerceIn(-6f, 6f)
+        )
+        applyVolumeAndBalance()
+    }
+
+    /**
      * Plays a track using ExoPlayer inside the foreground service.
      */
     fun playTrack(track: Track, startPositionMs: Long = 0L) {
@@ -145,11 +178,13 @@ class AudioEngine(private val context: Context) {
                     channels = "Stereo (2.0)"
                 )
 
+                val initialDur = track.durationMs.coerceAtLeast(1L)
                 _playbackState.value = _playbackState.value.copy(
                     currentTrack = track,
+                    isPlaying = true,
                     isBuffering = true,
-                    currentPositionMs = startPositionMs,
-                    durationMs = track.durationMs,
+                    currentPositionMs = startPositionMs.coerceIn(0L, initialDur),
+                    durationMs = initialDur,
                     audioTelemetry = telemetry,
                     errorMessage = null
                 )
@@ -161,38 +196,51 @@ class AudioEngine(private val context: Context) {
                     artist = track.artist,
                     isPlaying = true,
                     album = track.album,
-                    durationMs = track.durationMs,
+                    durationMs = initialDur,
                     positionMs = startPositionMs,
                     coverUrl = track.coverUrl,
                     audioOutputDevice = _playbackState.value.audioOutputDevice
                 )
 
                 // Dispatch track to ExoPlayer
-                val service = getService()
-                if (service != null) {
-                    service.playTrack(track, startPositionMs)
-                    val sessionId = service.getAudioSessionId()
+                val immediateService = getService()
+                if (immediateService != null) {
+                    pendingTrackRequest = null
+                    immediateService.playTrack(track, startPositionMs)
+                    val sessionId = immediateService.getAudioSessionId()
                     if (sessionId > 0 && sessionId != currentAudioSessionId) {
                         initAudioEffects(sessionId)
                     }
                     applyVolumeAndBalance()
+                    if (_playbackState.value.currentTrack?.id == track.id) {
+                        _playbackState.value = _playbackState.value.copy(
+                            isPlaying = true,
+                            isBuffering = immediateService.isBuffering()
+                        )
+                    }
                 } else {
-                    // Small fallback wait if service is binding
-                    delay(200L)
-                    getService()?.let { s ->
-                        s.playTrack(track, startPositionMs)
-                        val sessionId = s.getAudioSessionId()
-                        if (sessionId > 0 && sessionId != currentAudioSessionId) {
-                            initAudioEffects(sessionId)
+                    // Hold pending request until service binds; also retry briefly
+                    pendingTrackRequest = track to startPositionMs
+                    bindPlaybackService()
+                    repeat(15) {
+                        delay(100L)
+                        val bound = getService()
+                        if (bound != null) {
+                            if (pendingTrackRequest?.first?.id == track.id) {
+                                pendingTrackRequest = null
+                                bound.playTrack(track, startPositionMs)
+                                val sessionId = bound.getAudioSessionId()
+                                if (sessionId > 0 && sessionId != currentAudioSessionId) {
+                                    initAudioEffects(sessionId)
+                                }
+                                applyVolumeAndBalance()
+                            }
+                            return@launch
                         }
-                        applyVolumeAndBalance()
                     }
                 }
-
-                _playbackState.value = _playbackState.value.copy(
-                    isPlaying = true,
-                    isBuffering = false
-                )
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Error playing track via ExoPlayer", e)
                 _playbackState.value = _playbackState.value.copy(
@@ -207,9 +255,16 @@ class AudioEngine(private val context: Context) {
     fun togglePlayPause() {
         val service = getService()
         if (service != null) {
-            val wasPlaying = service.isPlaying()
-            service.togglePlayPause()
-            _playbackState.value = _playbackState.value.copy(isPlaying = !wasPlaying)
+            val active = service.isPlaying() || service.isPlayWhenReady()
+            if (active) {
+                service.pause()
+            } else {
+                service.resume()
+            }
+            _playbackState.value = _playbackState.value.copy(
+                isPlaying = !active,
+                isBuffering = if (!active) service.isBuffering() else false
+            )
         } else {
             val cur = _playbackState.value.isPlaying
             _playbackState.value = _playbackState.value.copy(isPlaying = !cur)
@@ -218,18 +273,77 @@ class AudioEngine(private val context: Context) {
 
     fun pause() {
         getService()?.pause()
-        _playbackState.value = _playbackState.value.copy(isPlaying = false)
+        _playbackState.value = _playbackState.value.copy(isPlaying = false, isBuffering = false)
     }
 
     fun resume() {
-        getService()?.resume()
-        _playbackState.value = _playbackState.value.copy(isPlaying = true)
+        val service = getService()
+        if (service != null) {
+            service.resume()
+            _playbackState.value = _playbackState.value.copy(
+                isPlaying = true,
+                isBuffering = service.isBuffering()
+            )
+        } else {
+            _playbackState.value = _playbackState.value.copy(isPlaying = true)
+        }
+    }
+
+    fun syncPlayingStateFromService(isPlaying: Boolean) {
+        if (_playbackState.value.isPlaying != isPlaying) {
+            _playbackState.value = _playbackState.value.copy(
+                isPlaying = isPlaying,
+                isBuffering = if (!isPlaying) false else _playbackState.value.isBuffering
+            )
+        }
+    }
+
+    fun onServicePlaybackStateUpdated(
+        isPlaying: Boolean,
+        isBuffering: Boolean,
+        positionMs: Long,
+        durationMs: Long
+    ) {
+        val cur = _playbackState.value
+        val service = getService()
+        val safeDur = when {
+            durationMs > 0L -> durationMs
+            cur.durationMs > 0L -> cur.durationMs
+            else -> cur.currentTrack?.durationMs ?: 0L
+        }.coerceAtLeast(0L)
+        val effectivePlaying = isPlaying || (isBuffering && (service?.isPlayWhenReady() == true))
+        val safePos = if (safeDur > 0L) positionMs.coerceIn(0L, safeDur) else positionMs.coerceAtLeast(0L)
+        _playbackState.value = cur.copy(
+            isPlaying = effectivePlaying,
+            isBuffering = isBuffering,
+            currentPositionMs = safePos,
+            durationMs = safeDur
+        )
+    }
+
+    fun setPlaybackError(message: String) {
+        _playbackState.value = _playbackState.value.copy(
+            isPlaying = false,
+            isBuffering = false,
+            errorMessage = message
+        )
     }
 
     fun seekTo(positionMs: Long) {
-        val clamped = positionMs.coerceIn(0L, _playbackState.value.durationMs)
-        getService()?.seekTo(clamped)
-        _playbackState.value = _playbackState.value.copy(currentPositionMs = clamped)
+        val cur = _playbackState.value
+        val service = getService()
+        val maxDur = maxOf(
+            cur.durationMs,
+            cur.currentTrack?.durationMs ?: 0L,
+            service?.getDuration() ?: 0L,
+            1L
+        )
+        val clamped = positionMs.coerceIn(0L, maxDur)
+        service?.seekTo(clamped)
+        _playbackState.value = cur.copy(
+            currentPositionMs = clamped,
+            durationMs = maxDur
+        )
     }
 
     fun updateCurrentTrackCover(coverUrl: String) {
@@ -482,25 +596,47 @@ class AudioEngine(private val context: Context) {
         positionUpdateJob?.cancel()
         positionUpdateJob = scope.launch {
             while (isActive) {
-                val service = getService()
-                if (service != null) {
-                    val isPlaying = service.isPlaying()
-                    val pos = service.getCurrentPosition()
-                    val dur = service.getDuration().coerceAtLeast(1L)
-                    val isBuffering = service.isBuffering()
+                try {
+                    val service = getService()
+                    if (service != null) {
+                        pendingTrackRequest?.let { (track, startPos) ->
+                            pendingTrackRequest = null
+                            service.playTrack(track, startPos)
+                            applyVolumeAndBalance()
+                        }
 
-                    _playbackState.value = _playbackState.value.copy(
-                        currentPositionMs = pos,
-                        durationMs = dur,
-                        isPlaying = isPlaying,
-                        isBuffering = isBuffering
-                    )
+                        val cur = _playbackState.value
+                        val isPlaying = service.isPlaying()
+                        val isBuffering = service.isBuffering()
+                        val effectivePlaying = isPlaying || (isBuffering && service.isPlayWhenReady())
+                        val dur = service.getDuration().takeIf { it > 0L }
+                            ?: cur.durationMs.takeIf { it > 0L }
+                            ?: (cur.currentTrack?.durationMs ?: 0L)
+                        val rawPos = service.getCurrentPosition().coerceAtLeast(0L)
+                        val pos = if (dur > 0L) rawPos.coerceIn(0L, dur) else rawPos
 
-                    // Check for audio session ID updates
-                    val sessionId = service.getAudioSessionId()
-                    if (sessionId > 0 && sessionId != currentAudioSessionId) {
-                        initAudioEffects(sessionId)
+                        if (pos != cur.currentPositionMs ||
+                            dur != cur.durationMs ||
+                            effectivePlaying != cur.isPlaying ||
+                            isBuffering != cur.isBuffering
+                        ) {
+                            _playbackState.value = cur.copy(
+                                currentPositionMs = pos,
+                                durationMs = dur,
+                                isPlaying = effectivePlaying,
+                                isBuffering = isBuffering
+                            )
+                        }
+
+                        val sessionId = service.getAudioSessionId()
+                        if (sessionId > 0 && sessionId != currentAudioSessionId) {
+                            initAudioEffects(sessionId)
+                        }
                     }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "Progress tracker poll error: ${e.message}")
                 }
                 delay(200L)
             }
@@ -512,26 +648,36 @@ class AudioEngine(private val context: Context) {
         visualizerJob = scope.launch {
             var step = 0.0
             while (isActive) {
-                val isPlaying = _playbackState.value.isPlaying
-                val bass = _playbackState.value.bassBoostStrength / 1000f
-                val eqGains = _playbackState.value.eqBandGains
-
-                val amplitudes = List(16) { index ->
+                try {
+                    val state = _playbackState.value
+                    val isPlaying = state.isPlaying
                     if (!isPlaying) {
-                        0.05f
+                        if (_visualizerAmplitudes.value.any { it > 0.06f }) {
+                            _visualizerAmplitudes.value = List(16) { 0.05f }
+                        }
+                        delay(200L)
                     } else {
-                        val baseFreq = (index + 1) * 0.4
-                        val eqFactor = if (index < eqGains.size) (eqGains[index] + 12f) / 24f else 0.5f
-                        val wave1 = (sin(step * baseFreq + index * 0.5) + 1.0) / 2.0
-                        val wave2 = (cos(step * 1.5 - index * 0.3) + 1.0) / 2.0
-                        val bassBoostEffect = if (index < 4) bass * 0.35f else 0f
-                        val raw = (wave1 * 0.6 + wave2 * 0.4) * (0.4f + eqFactor * 0.6f) + bassBoostEffect
-                        max(0.08f, min(1.0f, raw.toFloat()))
+                        val bass = state.bassBoostStrength / 1000f
+                        val eqGains = state.eqBandGains
+                        val amplitudes = List(16) { index ->
+                            val baseFreq = (index + 1) * 0.4
+                            val eqFactor = if (index < eqGains.size) (eqGains[index] + 12f) / 24f else 0.5f
+                            val wave1 = (sin(step * baseFreq + index * 0.5) + 1.0) / 2.0
+                            val wave2 = (cos(step * 1.5 - index * 0.3) + 1.0) / 2.0
+                            val bassBoostEffect = if (index < 4) bass * 0.35f else 0f
+                            val raw = (wave1 * 0.6 + wave2 * 0.4) * (0.4f + eqFactor * 0.6f) + bassBoostEffect
+                            max(0.08f, min(1.0f, raw.toFloat()))
+                        }
+                        _visualizerAmplitudes.value = amplitudes
+                        step += 0.2
+                        delay(60L)
                     }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "Visualizer loop error: ${e.message}")
+                    delay(200L)
                 }
-                _playbackState.value = _playbackState.value.copy(visualizerAmplitudes = amplitudes)
-                step += 0.2
-                delay(60L) // ~16 FPS visualizer animation
             }
         }
     }

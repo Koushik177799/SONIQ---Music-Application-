@@ -39,6 +39,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import java.io.File
@@ -70,14 +72,17 @@ class MusicRepository(private val context: Context) {
     private val scanHistoryDao = db.scanHistoryDao()
 
     private val settingsRepository = SettingsRepository(context)
+    private val scanMutex = Mutex()
 
     suspend fun initializeCatalogIfNeeded() = withContext(Dispatchers.IO) {
         val existingPresets = customPresetDao.getAllPresets().first()
         if (existingPresets.isEmpty()) {
             builtInPresets.forEach { customPresetDao.insertPreset(it) }
         }
-        val currentSettings = settingsRepository.loadSettings().smartScannerSettings
-        scanLocalDeviceAudio(settings = currentSettings)
+        if (trackDao.getAllTracksList().isEmpty()) {
+            val currentSettings = settingsRepository.loadSettings().smartScannerSettings
+            scanLocalDeviceAudio(settings = currentSettings)
+        }
     }
 
     // Tracks Flows
@@ -272,6 +277,7 @@ class MusicRepository(private val context: Context) {
         settings: SmartScannerSettings = settingsRepository.loadSettings().smartScannerSettings,
         onProgress: (ScanProgressState) -> Unit = {}
     ): ScanReport = withContext(Dispatchers.IO) {
+        scanMutex.withLock {
         val startTime = System.currentTimeMillis()
         onProgress(ScanProgressState(isScanning = true, phase = "Querying device audio...", processedCount = 0, totalCount = 0))
 
@@ -382,7 +388,7 @@ class MusicRepository(private val context: Context) {
                     val rawTitle = c.getSafeString(titleCol).ifBlank { "Unknown Track" }
                     val rawArtist = c.getSafeString(artistCol)
                     val rawAlbum = c.getSafeString(albumCol)
-                    val duration = if (durCol != -1) c.getLong(durCol) else 0L
+                    val rawDuration = if (durCol != -1) c.getLong(durCol) else 0L
                     val path = c.getSafeString(dataCol)
                     val relPath = c.getSafeString(relPathCol)
                     val displayName = c.getSafeString(displayNameCol)
@@ -407,6 +413,12 @@ class MusicRepository(private val context: Context) {
                         MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
                         id
                     )
+
+                    val duration = when {
+                        rawDuration > 0L -> rawDuration
+                        existing != null && existing.durationMs > 0L -> existing.durationMs
+                        else -> resolveMissingDuration(contentUri, path)
+                    }
 
                     val format = resolveFormat(path.ifBlank { fileName }, mime)
                     val parentFile = if (path.isNotBlank()) File(path).parentFile else null
@@ -643,7 +655,8 @@ class MusicRepository(private val context: Context) {
             )
         )
 
-        val duplicateGroups = DuplicateDetectionEngine.detectDuplicates(includedTracks, ignoredSignatures)
+        val dedupedIncluded = includedTracks.distinctBy { it.id }
+        val duplicateGroups = DuplicateDetectionEngine.detectDuplicates(dedupedIncluded, ignoredSignatures)
         val duplicateTracksCount = duplicateGroups.sumOf { (it.tracks.size - 1).coerceAtLeast(0) }
 
         val finalLibraryTracks: List<Track>
@@ -652,8 +665,8 @@ class MusicRepository(private val context: Context) {
                 .flatMap { group -> group.tracks.filter { it.id != group.recommendedTrackId }.map { it.id } }
                 .toSet()
 
-            finalLibraryTracks = includedTracks.filter { it.id !in secondaryDuplicateIds }
-            includedTracks.filter { it.id in secondaryDuplicateIds }.forEach { dup ->
+            finalLibraryTracks = dedupedIncluded.filter { it.id !in secondaryDuplicateIds }
+            dedupedIncluded.filter { it.id in secondaryDuplicateIds }.forEach { dup ->
                 excludedItems += ExcludedAudioEntity(
                     id = dup.id,
                     title = dup.title,
@@ -676,8 +689,10 @@ class MusicRepository(private val context: Context) {
                 )
             }
         } else {
-            finalLibraryTracks = includedTracks
+            finalLibraryTracks = dedupedIncluded
         }
+
+        val dedupedExcluded = excludedItems.distinctBy { it.id }
 
         // Synchronize Room database cleanly (update/insert active tracks & remove excluded/missing IDs)
         val finalIds = finalLibraryTracks.map { it.id }.toSet()
@@ -692,8 +707,8 @@ class MusicRepository(private val context: Context) {
         }
 
         excludedAudioDao.clearAll()
-        if (excludedItems.isNotEmpty()) {
-            excludedItems.chunked(200).forEach { batch ->
+        if (dedupedExcluded.isNotEmpty()) {
+            dedupedExcluded.chunked(200).forEach { batch ->
                 excludedAudioDao.insertExcludedAudio(batch)
             }
         }
@@ -746,6 +761,7 @@ class MusicRepository(private val context: Context) {
         )
 
         report
+        }
     }
 
     // Manual Folder Scanning via SAF
@@ -1232,6 +1248,22 @@ class MusicRepository(private val context: Context) {
             "WAV", "AIFF" -> 1411
             "OPUS", "OGG", "AAC", "M4A" -> 256
             else -> 320
+        }
+    }
+
+    private fun resolveMissingDuration(uri: Uri, path: String): Long {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            if (path.isNotBlank() && File(path).exists()) {
+                retriever.setDataSource(path)
+            } else {
+                retriever.setDataSource(context, uri)
+            }
+            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+        } catch (_: Exception) {
+            0L
+        } finally {
+            try { retriever.release() } catch (_: Exception) {}
         }
     }
 

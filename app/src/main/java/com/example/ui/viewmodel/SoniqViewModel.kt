@@ -8,10 +8,12 @@ import com.example.data.audio.AudioEngine
 import com.example.data.audio.LocalLyricsParser
 import com.example.data.audio.PlaybackState
 import com.example.data.audio.RepeatMode
+import com.example.data.audio.TrackSorter
 import com.example.data.model.ArtworkStyle
 import com.example.data.model.CustomAppIcon
 import com.example.data.model.CustomEqualizerPreset
 import com.example.data.model.EqualizerBandsMode
+import com.example.data.model.HomeSortOption
 import com.example.data.model.ListeningStatistics
 import com.example.data.model.LocalAlbum
 import com.example.data.model.LocalArtist
@@ -60,7 +62,10 @@ import com.example.data.model.SmartScannerSettings
 import com.example.data.model.UserOverrideDecision
 import com.example.data.repository.FileDeleteResult
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 
 enum class MainNavDestination {
     HOME, LIBRARY, SEARCH, SETTINGS, EQUALIZER
@@ -69,7 +74,8 @@ enum class MainNavDestination {
 enum class SoniqSubScreen {
     SMART_SCANNER_SETTINGS,
     DUPLICATE_SONGS,
-    EXCLUDED_FILES
+    EXCLUDED_FILES,
+    SONG_ORDER_MANAGEMENT
 }
 
 class SoniqViewModel(application: Application) : AndroidViewModel(application), MusicPlaybackService.ServicePlaybackCallback {
@@ -166,8 +172,9 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
     private val _queueIndex = MutableStateFlow(0)
     val queueIndex: StateFlow<Int> = _queueIndex.asStateFlow()
 
-    // Audio Playback State from Engine
+    // Audio Playback State & Visualizer from Engine
     val playbackState: StateFlow<PlaybackState> = audioEngine.playbackState
+    val visualizerAmplitudes: StateFlow<List<Float>> = audioEngine.visualizerAmplitudes
 
     // Current Parsed Lyrics
     private val _parsedLyrics = MutableStateFlow<List<LyricsLine>>(emptyList())
@@ -184,6 +191,34 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
     // Listening Stats (Persistent)
     private val _listeningStats = MutableStateFlow(settingsRepository.loadStats())
     val listeningStats: StateFlow<ListeningStatistics> = _listeningStats.asStateFlow()
+
+    // Sorted tracks for Home Screen (all 10 sort modes + fallback-free full coverage)
+    val sortedHomeTracks: StateFlow<List<Track>> = combine(
+        allTracks,
+        repository.getRecentHistory(),
+        _playerSettings
+    ) { tracks, history, settings ->
+        TrackSorter.sortTracks(
+            tracks = tracks,
+            option = settings.homeSortOption,
+            recentHistoryTrackIds = history.map { it.trackId },
+            customOrderIds = settings.customSongOrderIds
+        )
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    // Tracks ordered cleanly for Song Order Management screen
+    val customOrderedTracks: StateFlow<List<Track>> = combine(
+        allTracks,
+        _playerSettings
+    ) { tracks, settings ->
+        val reconciledIds = TrackSorter.reconcileCustomOrder(settings.customSongOrderIds, tracks)
+        val byId = tracks.associateBy { it.id }
+        reconciledIds.mapNotNull { byId[it] }
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     fun persistSettings() {
         settingsRepository.saveSettings(_playerSettings.value)
@@ -280,6 +315,15 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
     init {
         MusicPlaybackService.serviceCallback = this
 
+        val initialSettings = _playerSettings.value
+        audioEngine.applyInitialDspSettings(
+            bassStrength = initialSettings.bassBoostStrength,
+            trebleStrength = initialSettings.trebleBoostStrength,
+            virtualizerStrength = initialSettings.virtualizerStrength,
+            stereoBalance = initialSettings.stereoBalance,
+            preampGainDb = initialSettings.preampGainDb
+        )
+
         viewModelScope.launch {
             repository.initializeCatalogIfNeeded()
         }
@@ -288,33 +332,59 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
             playNextTrack()
         }
 
+        // Observe track identity/metadata changes only (never re-parse lyrics on 200ms position ticks)
         viewModelScope.launch {
-            playbackState.collect { state ->
-                val track = state.currentTrack
-                if (track != null) {
-                    val savedOffset = _playerSettings.value.songLyricsOffsets[track.id] ?: 0L
-                    audioEngine.setLyricsOffsetMs(savedOffset)
-
-                    _parsedLyrics.value = LocalLyricsParser.parseLrc(track.lyrics)
-
-                    if (_playerSettings.value.autoExpandDynamicIsland && lastTrackId != null && lastTrackId != track.id) {
-                        _isDynamicIslandExpanded.value = true
-                    }
-                    lastTrackId = track.id
-
-                    MusicPlaybackService.startAndSync(
-                        context = getApplication(),
-                        title = track.title,
-                        artist = track.artist,
-                        isPlaying = state.isPlaying,
-                        album = track.album,
-                        durationMs = track.durationMs,
-                        positionMs = state.currentPositionMs,
-                        coverUrl = track.coverUrl,
-                        audioOutputDevice = state.audioOutputDevice
-                    )
+            playbackState
+                .map { it.currentTrack }
+                .distinctUntilChangedBy { t ->
+                    t?.let { "${it.id}|${it.lyrics}|${it.coverUrl}|${it.title}|${it.artist}|${it.album}|${it.durationMs}" }
                 }
-            }
+                .collect { track ->
+                    if (track != null) {
+                        val savedOffset = _playerSettings.value.songLyricsOffsets[track.id] ?: 0L
+                        audioEngine.setLyricsOffsetMs(savedOffset)
+                        _parsedLyrics.value = LocalLyricsParser.parseLrc(track.lyrics)
+
+                        if (_playerSettings.value.autoExpandDynamicIsland && lastTrackId != null && lastTrackId != track.id) {
+                            _isDynamicIslandExpanded.value = true
+                        }
+                        lastTrackId = track.id
+                    }
+                }
+        }
+
+        // Sync MusicPlaybackService only on track/play-state/output changes (not every 200ms position tick)
+        viewModelScope.launch {
+            playbackState
+                .map { state ->
+                    val t = state.currentTrack
+                    if (t == null) {
+                        null
+                    } else {
+                        Triple(
+                            "${t.id}|${t.title}|${t.artist}|${t.album}|${t.coverUrl}|${state.durationMs}|${state.isPlaying}|${state.audioOutputDevice}",
+                            t,
+                            state
+                        )
+                    }
+                }
+                .distinctUntilChangedBy { it?.first }
+                .collect { triple ->
+                    if (triple != null) {
+                        val (_, track, state) = triple
+                        MusicPlaybackService.startAndSync(
+                            context = getApplication(),
+                            title = track.title,
+                            artist = track.artist,
+                            isPlaying = state.isPlaying,
+                            album = track.album,
+                            durationMs = state.durationMs.takeIf { it > 0L } ?: track.durationMs,
+                            positionMs = state.currentPositionMs,
+                            coverUrl = track.coverUrl,
+                            audioOutputDevice = state.audioOutputDevice
+                        )
+                    }
+                }
         }
 
         // Single Source of Truth Synchronization:
@@ -665,6 +735,7 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
         currentMap[trackId] = offsetMs
         _playerSettings.value = _playerSettings.value.copy(songLyricsOffsets = currentMap)
         audioEngine.setLyricsOffsetMs(offsetMs)
+        persistSettings()
     }
 
     fun adjustLyricsOffset(deltaMs: Long) {
@@ -690,6 +761,7 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
         val currentMap = _playerSettings.value.songLyricsOffsets.toMutableMap()
         currentMap[trackId] = offsetMs
         _playerSettings.value = _playerSettings.value.copy(songLyricsOffsets = currentMap)
+        persistSettings()
     }
 
     fun importManualLyrics(trackId: String, newLyrics: String) {
@@ -1075,6 +1147,35 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
         persistSettings()
     }
 
+    // Home Sort & Custom Song Order Management
+    fun setHomeSortOption(option: HomeSortOption) {
+        val updatedCustomOrder = if (option == HomeSortOption.CUSTOM_ORDER && _playerSettings.value.customSongOrderIds.isEmpty()) {
+            TrackSorter.reconcileCustomOrder(emptyList(), allTracks.value)
+        } else {
+            _playerSettings.value.customSongOrderIds
+        }
+        _playerSettings.value = _playerSettings.value.copy(
+            homeSortOption = option,
+            customSongOrderIds = updatedCustomOrder
+        )
+        persistSettings()
+    }
+
+    fun saveCustomSongOrder(orderedIds: List<String>, activateCustomSort: Boolean = false) {
+        val cleanIds = TrackSorter.reconcileCustomOrder(orderedIds, allTracks.value)
+        _playerSettings.value = _playerSettings.value.copy(
+            customSongOrderIds = cleanIds,
+            homeSortOption = if (activateCustomSort) HomeSortOption.CUSTOM_ORDER else _playerSettings.value.homeSortOption
+        )
+        persistSettings()
+    }
+
+    fun restoreOriginalSongOrder() {
+        val defaultOrder = TrackSorter.sortTracks(allTracks.value, HomeSortOption.RECENTLY_ADDED).map { it.id }
+        _playerSettings.value = _playerSettings.value.copy(customSongOrderIds = defaultOrder)
+        persistSettings()
+    }
+
     fun toggleDarkMode(isDark: Boolean) {
         val newBg = if (isDark) BackgroundThemeMode.DARK else BackgroundThemeMode.LIGHT
         _playerSettings.value = _playerSettings.value.copy(
@@ -1293,13 +1394,27 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
         persistStats()
     }
 
-    // Service Notification Callbacks
-    override fun onNotificationPlay() = togglePlayPause()
-    override fun onNotificationPause() = togglePlayPause()
+    // Service Notification & ExoPlayer State Callbacks
+    override fun onNotificationPlay() {
+        audioEngine.syncPlayingStateFromService(true)
+    }
+
+    override fun onNotificationPause() {
+        audioEngine.syncPlayingStateFromService(false)
+    }
+
     override fun onNotificationNext() = playNextTrack()
     override fun onNotificationPrevious() = playPreviousTrack()
     override fun onNotificationSeek(positionMs: Long) = seekTo(positionMs)
     override fun onTrackCompleted() = playNextTrack()
+
+    override fun onPlaybackStateUpdated(isPlaying: Boolean, isBuffering: Boolean, positionMs: Long, durationMs: Long) {
+        audioEngine.onServicePlaybackStateUpdated(isPlaying, isBuffering, positionMs, durationMs)
+    }
+
+    override fun onPlayerError(errorMessage: String) {
+        audioEngine.setPlaybackError(errorMessage)
+    }
 
     override fun onCleared() {
         super.onCleared()
