@@ -4,6 +4,9 @@ import com.example.data.model.LyricsHighlightColor
 import com.example.data.model.NavTabId
 import com.example.data.model.PlayerSettings
 import com.example.data.model.UiInterfaceStyle
+import com.example.ui.theme.AccentColorTheme
+import com.example.ui.theme.AppTypographyOption
+import com.example.ui.theme.BackgroundThemeMode
 import com.example.ui.theme.ThemePaletteOption
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -15,23 +18,29 @@ class NeoBrutalThemeAndSettingsTest {
     @Test
     fun testNeoBrutalistDefaultSettings() {
         val defaults = PlayerSettings()
-        assertEquals(ThemePaletteOption.CLASSIC_80S_VOX, defaults.themePalette)
-        assertFalse("Default theme should be light Retro-Pop mode", defaults.isDarkMode)
+        assertEquals(ThemePaletteOption.KOMI_INDUSTRIAL, defaults.themePalette)
+        assertEquals(AccentColorTheme.KOMI_RED, defaults.accentTheme)
+        assertEquals(BackgroundThemeMode.LIGHT, defaults.bgTheme)
+        assertEquals(AppTypographyOption.INDUSTRIAL_CONDENSED, defaults.typographyOption)
+        assertFalse("Default theme should be light KOMI Cream mode", defaults.isDarkMode)
         assertEquals(UiInterfaceStyle.IOS_26, defaults.uiInterfaceStyle)
         assertEquals(listOf("MUSIC", "SEARCH", "PLAYLISTS", "SETTINGS"), defaults.navTabOrder)
         assertTrue(defaults.hiddenNavTabs.isEmpty())
         assertEquals(LyricsHighlightColor.HOT_PINK, defaults.lyricsSettings.highlightColor)
+        assertFalse("Auto-display lyrics defaults to false", defaults.lyricsSettings.autoDisplayLyrics)
     }
 
     @Test
-    fun testSevenThemePalettesExistWithWheelColors() {
+    fun testEightThemePalettesExistWithWheelColors() {
         val palettes = ThemePaletteOption.entries
-        assertEquals(7, palettes.size)
-        assertEquals(7, palettes.map { it.id }.distinct().size)
+        assertEquals(8, palettes.size)
+        assertEquals(8, palettes.map { it.id }.distinct().size)
         palettes.forEach { palette ->
             assertTrue("${palette.displayName} must provide wheel colors", palette.wheelColors.size >= 3)
         }
+        assertEquals("KOMI Cream & Red", ThemePaletteOption.KOMI_INDUSTRIAL.displayName)
         assertEquals("Classic 80s Vox", ThemePaletteOption.CLASSIC_80S_VOX.displayName)
+        assertFalse(ThemePaletteOption.KOMI_INDUSTRIAL.isDarkPalette)
         assertFalse(ThemePaletteOption.CLASSIC_80S_VOX.isDarkPalette)
         assertTrue(ThemePaletteOption.MIDNIGHT_SYNTH.isDarkPalette)
     }

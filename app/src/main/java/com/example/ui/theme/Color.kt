@@ -4,41 +4,49 @@ import androidx.compose.ui.graphics.Color
 
 // Pure AMOLED & Deep Dark Bases
 val AmoledBackground = Color(0xFF000000)
-val DarkBackground = Color(0xFF0A0E17)
+val DarkBackground = Color(0xFF161513)
 val MidnightBlueBackground = Color(0xFF060B1C)
 val PurpleBackground = Color(0xFF100720)
 
-val DarkSurface = Color(0xFF0F1424)
-val DarkSurfaceVariant = Color(0xFF161E34)
-val DarkSurfaceElevated = Color(0xFF1E2845)
-val DarkCardBorder = Color(0x33FFFFFF)
+val DarkSurface = Color(0xFF211F1C)
+val DarkSurfaceVariant = Color(0xFF292622)
+val DarkSurfaceElevated = Color(0xFF312E29)
+val DarkCardBorder = Color(0xFFF2ECE1)
 val DarkTextPrimary = Color(0xFFFFFFFF)
 val DarkTextSecondary = Color(0xFFBDBDBD)
 val DarkTextTertiary = Color(0xFF9E9E9E)
 
-// Light & Pure White Bases
-val LightBackground = Color(0xFFF7F7F7)
+// Warm Cream / Retro-Industrial Light Bases (KOMI STORE Reference)
+val LightBackground = Color(0xFFF5EFE2)
 val PureWhiteBackground = Color(0xFFFFFFFF)
-val LightSurface = Color(0xFFFFFFFF)
-val LightSurfaceVariant = Color(0xFFEEEEEE)
-val LightSurfaceElevated = Color(0xFFE0E0E0)
-val LightCardBorder = Color(0xFF080808)
+val LightSurface = Color(0xFFFFFDF8)
+val LightSurfaceVariant = Color(0xFFEDE6D6)
+val LightSurfaceElevated = Color(0xFFE3DAC6)
+val LightCardBorder = Color(0xFF111111)
 val LightTextPrimary = Color(0xFF111111)
-val LightTextSecondary = Color(0xFF777777)
-val LightTextTertiary = Color(0xFF888888)
+val LightTextSecondary = Color(0xFF5A554C)
+val LightTextTertiary = Color(0xFF7B7468)
 
-// Neo-Brutalist Default ("Classic 80s Vox") Palette Tokens
-val NeoBrutalBg = Color(0xFFF7F7F7)
-val NeoBrutalCard = Color(0xFFFFFFFF)
+// Retro-Industrial Default ("KOMI Cream & Red") Palette Tokens
+val NeoBrutalBg = Color(0xFFF5EFE2)
+val NeoBrutalCard = Color(0xFFFFFDF8)
 val NeoBrutalTextPrimary = Color(0xFF111111)
-val NeoBrutalTextSecondary = Color(0xFF777777)
-val NeoBrutalBorder = Color(0xFF080808)
-val NeoBrutalPink = Color(0xFFF00078)
-val NeoBrutalYellow = Color(0xFFFFD900)
-val NeoBrutalCyan = Color(0xFF00DDE5)
-val NeoBrutalSeekTrack = Color(0xFF4A4656)
+val NeoBrutalTextSecondary = Color(0xFF5A554C)
+val NeoBrutalBorder = Color(0xFF111111)
+val NeoBrutalPink = Color(0xFFE12626)
+val NeoBrutalYellow = Color(0xFFE8B529)
+val NeoBrutalCyan = Color(0xFF2B6E7D)
+val NeoBrutalSeekTrack = Color(0xFFD6CEBE)
 
-// 7 Retro-Pop / Neo-Brutalist Theme Palettes matching the Settings color wheels
+// Typography Styles
+enum class AppTypographyOption(val displayName: String, val subtitle: String) {
+    INDUSTRIAL_CONDENSED("Industrial Condensed", "Oswald display + Roboto Condensed body"),
+    GEOMETRIC_SANS("Geometric Sans", "Space Grotesk crisp modern sans"),
+    TECH_MONO("Tech Mono", "Space Mono retro-industrial grid"),
+    SYSTEM_DEFAULT("System Sans", "Native Android sans-serif")
+}
+
+// 8 Retro-Industrial & Neo-Brutalist Theme Palettes
 enum class ThemePaletteOption(
     val id: String,
     val displayName: String,
@@ -54,6 +62,28 @@ enum class ThemePaletteOption(
     val cyan: Color,
     val wheelColors: List<Color>
 ) {
+    KOMI_INDUSTRIAL(
+        id = "komi_industrial",
+        displayName = "KOMI Cream & Red",
+        isDarkPalette = false,
+        background = Color(0xFFF5EFE2),
+        card = Color(0xFFFFFDF8),
+        textPrimary = Color(0xFF111111),
+        textSecondary = Color(0xFF5A554C),
+        border = Color(0xFF111111),
+        shadow = Color(0xFF111111),
+        pink = Color(0xFFE12626),
+        yellow = Color(0xFFE8B529),
+        cyan = Color(0xFF2B6E7D),
+        wheelColors = listOf(
+            Color(0xFFE12626),
+            Color(0xFFF5EFE2),
+            Color(0xFF111111),
+            Color(0xFFE8B529),
+            Color(0xFF2B6E7D),
+            Color(0xFFFFFDF8)
+        )
+    ),
     CLASSIC_80S_VOX(
         id = "classic_80s_vox",
         displayName = "Classic 80s Vox",
@@ -210,7 +240,7 @@ enum class ThemePaletteOption(
     )
 }
 
-// Accent Color Themes (preserved for backward compatibility & fine-grain accents)
+// Accent Color Themes
 enum class AccentColorTheme(
     val id: String,
     val displayName: String,
@@ -218,18 +248,19 @@ enum class AccentColorTheme(
     val secondary: Color,
     val glow: Color
 ) {
+    KOMI_RED("komi_red", "KOMI Red", Color(0xFFE12626), Color(0xFFB91C1C), Color(0x66E12626)),
     ELECTRIC_BLUE("blue", "Electric Blue", Color(0xFF0070F3), Color(0xFF00D2FF), Color(0x660070F3)),
     PURPLE("purple", "Neon Purple", Color(0xFF9D4EDD), Color(0xFF7928CA), Color(0x669D4EDD)),
     CYAN("cyan", "Cyan Neon", Color(0xFF00DDE5), Color(0xFF00B0FF), Color(0x6600DDE5)),
     PINK("pink", "Vox Pink", Color(0xFFF00078), Color(0xFFFF2A85), Color(0x66F00078)),
-    GOLD("gold", "Vox Yellow", Color(0xFFFFD900), Color(0xFFFFB800), Color(0x66FFD900)),
+    GOLD("gold", "Industrial Gold", Color(0xFFE8B529), Color(0xFFD97706), Color(0x66E8B529)),
     LIME("lime", "Neon Lime", Color(0xFF84CC16), Color(0xFF65A30D), Color(0x6684CC16)),
     MINT("mint", "Aqua Mint", Color(0xFF14B8A6), Color(0xFF0D9488), Color(0x6614B8A6)),
     MAGENTA("magenta", "Hyper Magenta", Color(0xFFE11D48), Color(0xFFBE123C), Color(0x66E11D48)),
     LAVENDER("lavender", "Pastel Lavender", Color(0xFFA855F7), Color(0xFF9333EA), Color(0x66A855F7)),
     INDIGO("indigo", "Deep Indigo", Color(0xFF6366F1), Color(0xFF4F46E5), Color(0x666366F1)),
     CORAL("coral", "Liquid Coral", Color(0xFFFB7185), Color(0xFFF43F5E), Color(0x66FB7185)),
-    TEAL_NEON("teal_neon", "Teal Neon", Color(0xFF06B6D4), Color(0xFF0891B2), Color(0x6606B6D4)),
+    TEAL_NEON("teal_neon", "Steel Teal", Color(0xFF2B6E7D), Color(0xFF0891B2), Color(0x662B6E7D)),
     AMBER("amber", "Amber Flame", Color(0xFFF59E0B), Color(0xFFD97706), Color(0x66F59E0B)),
     ROSE_GOLD("rose_gold", "Rose Gold", Color(0xFFF472B6), Color(0xFFDB2777), Color(0x66F472B6)),
     VIOLET_GLOW("violet_glow", "Ultraviolet", Color(0xFF7C3AED), Color(0xFF5B21B6), Color(0x667C3AED)),
@@ -238,14 +269,15 @@ enum class AccentColorTheme(
     ORANGE("orange", "Solar Orange", Color(0xFFF97316), Color(0xFFEA580C), Color(0x66F97316)),
     ICE("ice", "Glacial Ice", Color(0xFF38BDF8), Color(0xFF0284C7), Color(0x6638BDF8)),
     WHITE("white", "Frost White", Color(0xFFF8FAFC), Color(0xFF94A3B8), Color(0x66FFFFFF)),
-    CUSTOM("custom", "Custom Hex", Color(0xFFF00078), Color(0xFF00DDE5), Color(0x66F00078))
+    CUSTOM("custom", "Custom Hex", Color(0xFFE12626), Color(0xFF2B6E7D), Color(0x66E12626))
 }
 
-// Background Theme Modes
+// Background Theme Modes (including Automatic System Theme)
 enum class BackgroundThemeMode(val displayName: String) {
-    AMOLED_BLACK("AMOLED Black"),
+    SYSTEM_AUTO("Auto (System)"),
+    LIGHT("Light Cream"),
     DARK("Dark"),
-    LIGHT("Light"),
+    AMOLED_BLACK("AMOLED Black"),
     PURE_WHITE("Pure White"),
     MIDNIGHT_BLUE("Midnight Blue"),
     PURPLE("Purple"),

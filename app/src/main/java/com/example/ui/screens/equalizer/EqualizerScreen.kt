@@ -172,28 +172,29 @@ fun EqualizerScreen(
                 NeoBrutalIconButton(
                     onClick = { viewModel.navigateTo(MainNavDestination.HOME) },
                     size = 48.dp,
+                    cornerRadius = 5.dp,
                     modifier = Modifier.testTag("eq_back_btn")
                 ) {
                     Icon(
                         Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = "Back",
-                        tint = MaterialTheme.neoBrutal.textPrimary
+                        tint = MaterialTheme.neoBrutal.iconPrimary
                     )
                 }
                 Spacer(modifier = Modifier.width(10.dp))
                 Column {
                     Text(
-                        text = "Acoustic Equalizer",
+                        text = "ACOUSTIC EQUALIZER",
                         style = MaterialTheme.typography.headlineMedium.copy(
                             fontWeight = FontWeight.Bold,
-                            fontSize = 24.sp
+                            fontSize = 22.sp
                         ),
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     Text(
                         text = "Studio DSP & Spatial Audio Engine",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary
+                        color = MaterialTheme.neoBrutal.buttonBg
                     )
                 }
             }
@@ -202,8 +203,8 @@ fun EqualizerScreen(
                 checked = playbackState.isEqEnabled,
                 onCheckedChange = { viewModel.setEqEnabled(it) },
                 colors = SwitchDefaults.colors(
-                    checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                    checkedTrackColor = MaterialTheme.colorScheme.primary,
+                    checkedThumbColor = MaterialTheme.neoBrutal.onButtonBg,
+                    checkedTrackColor = MaterialTheme.neoBrutal.buttonBg,
                     uncheckedThumbColor = Color.Gray,
                     uncheckedTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
                 ),
@@ -213,9 +214,9 @@ fun EqualizerScreen(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // Real-Time Animated Visualizer Glass Card
+        // Real-Time Animated Visualizer Card
         LiquidGlassCard(
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(5.dp),
             opacity = 0.28f,
             accentTint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.fillMaxWidth()
@@ -284,9 +285,9 @@ fun EqualizerScreen(
                 NeoBrutalCard(
                     modifier = Modifier
                         .weight(1f)
-                        .height(42.dp),
-                    backgroundColor = if (isSelected) neo.pink else neo.card,
-                    cornerRadius = 14.dp,
+                        .height(44.dp),
+                    backgroundColor = if (isSelected) neo.buttonBg else neo.card,
+                    cornerRadius = 4.dp,
                     shadowOffsetX = 2.dp,
                     shadowOffsetY = 3.dp,
                     onClick = { viewModel.setEqBandsMode(mode) }
@@ -297,7 +298,7 @@ fun EqualizerScreen(
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 12.sp
                         ),
-                        color = if (isSelected) neo.onPink else neo.textPrimary,
+                        color = if (isSelected) neo.onButtonBg else neo.textPrimary,
                         modifier = Modifier.align(Alignment.Center)
                     )
                 }
@@ -308,7 +309,7 @@ fun EqualizerScreen(
 
         // Frequency Sliders Panel
         LiquidGlassCard(
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(5.dp),
             opacity = 0.25f,
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -376,9 +377,9 @@ fun EqualizerScreen(
                                 modifier = Modifier
                                     .width(36.dp)
                                     .height(140.dp)
-                                    .clip(RoundedCornerShape(18.dp))
+                                    .clip(RoundedCornerShape(4.dp))
                                     .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f))
-                                    .border(0.6.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f), RoundedCornerShape(18.dp)),
+                                    .border(1.dp, MaterialTheme.neoBrutal.border, RoundedCornerShape(4.dp)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 // Linear vertical indicator track
@@ -445,7 +446,7 @@ fun EqualizerScreen(
         // Parametric Acoustic Controls: Preamp, Treble, Bass, Balance
         // ━━━━━━━━━━━━━━━━━━━━━━━━
         LiquidGlassCard(
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(5.dp),
             opacity = 0.25f,
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -528,7 +529,7 @@ fun EqualizerScreen(
         // Virtual Surround & Audio Telemetry Section
         // ━━━━━━━━━━━━━━━━━━━━━━━━
         LiquidGlassCard(
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(5.dp),
             opacity = 0.28f,
             accentTint = Color(0xFF9D4EDD),
             modifier = Modifier.fillMaxWidth().testTag("virtual_surround_card")
@@ -582,8 +583,9 @@ fun EqualizerScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(4.dp))
                         .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                        .border(1.2.dp, MaterialTheme.neoBrutal.border.copy(alpha = 0.4f), RoundedCornerShape(4.dp))
                         .padding(12.dp)
                 ) {
                     Column {
@@ -618,18 +620,16 @@ fun EqualizerScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "DSP Acoustic Presets",
+                text = "DSP ACOUSTIC PRESETS",
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.onBackground
             )
 
             Row {
-                // Import EQ Button
                 IconButton(onClick = { showImportDialog = true }) {
                     Icon(Icons.Default.FileUpload, contentDescription = "Import EQ", tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(18.dp))
                 }
 
-                // Export EQ Button
                 IconButton(onClick = {
                     exportedJsonText = viewModel.exportPresetsJson()
                     showExportDialog = true
@@ -637,23 +637,21 @@ fun EqualizerScreen(
                     Icon(Icons.Default.FileDownload, contentDescription = "Export EQ", tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(18.dp))
                 }
 
-                // Save Current Preset
                 IconButton(onClick = { showSaveDialog = true }) {
-                    Icon(Icons.Default.Add, contentDescription = "Add Preset", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Default.Add, contentDescription = "Add Preset", tint = MaterialTheme.neoBrutal.buttonBg, modifier = Modifier.size(20.dp))
                 }
             }
         }
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        // Presets List
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             customPresets.forEach { preset ->
                 val isSelected = playbackState.activePresetName.equals(preset.name, ignoreCase = true)
                 LiquidGlassCard(
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(5.dp),
                     opacity = if (isSelected) 0.38f else 0.16f,
-                    accentTint = if (isSelected) MaterialTheme.colorScheme.primary else null,
+                    accentTint = if (isSelected) MaterialTheme.neoBrutal.buttonBg else null,
                     modifier = Modifier.fillMaxWidth(),
                     onClick = { viewModel.applyPreset(preset) }
                 ) {

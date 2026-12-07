@@ -100,9 +100,12 @@ class MainActivity : ComponentActivity() {
                 uiInterfaceStyle = playerSettings.uiInterfaceStyle,
                 themePalette = playerSettings.themePalette,
                 accent = playerSettings.accentTheme,
+                typographyOption = playerSettings.typographyOption,
                 backgroundMode = playerSettings.bgTheme,
                 customAccentHex = playerSettings.customAccentHex,
                 customBgHex = playerSettings.customBgHex,
+                customButtonHex = playerSettings.customButtonHex,
+                customIconHex = playerSettings.customIconHex,
                 glassTransparency = playerSettings.glassTransparency,
                 blurIntensity = playerSettings.blurIntensity
             )
@@ -127,11 +130,12 @@ class MainActivity : ComponentActivity() {
             }
 
             SoniqTheme(themeConfig = themeConfig) {
-                // Neo-Brutalist Theme Surface Background
+                val activeNeo = com.example.ui.theme.LocalNeoBrutalColors.current
+                // Retro-Industrial Surface Background
                 AnimatedLiquidAuroraBackground(
                     enabled = playerSettings.isGradientBgEnabled,
-                    isDark = playerSettings.isDarkMode,
-                    accentColor = playerSettings.accentTheme.primary,
+                    isDark = activeNeo.isDark,
+                    accentColor = activeNeo.buttonBg,
                     animationIntensity = if (playerSettings.isAnimationsEnabled) playerSettings.animationIntensity else 0f
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {
@@ -246,8 +250,8 @@ class MainActivity : ComponentActivity() {
                             SleepTimerSheet(
                                 viewModel = viewModel,
                                 onDismiss = { viewModel.closeSleepTimerSheet() },
-                                isDark = playerSettings.isDarkMode,
-                                accentColor = playerSettings.accentTheme.primary
+                                isDark = activeNeo.isDark,
+                                accentColor = activeNeo.buttonBg
                             )
                         }
                     }

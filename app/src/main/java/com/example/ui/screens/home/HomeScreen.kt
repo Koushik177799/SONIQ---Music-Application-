@@ -22,8 +22,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Equalizer
@@ -38,7 +43,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -54,8 +58,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.unit.sp
 import com.example.data.model.HomeSortOption
 import com.example.data.model.Track
 import com.example.data.model.UserOverrideDecision
@@ -63,6 +66,7 @@ import com.example.ui.components.AddToPlaylistDialog
 import com.example.ui.components.ManualArtworkEditorDialog
 import com.example.ui.components.NeoBrutalCard
 import com.example.ui.components.NeoBrutalFilterChip
+import com.example.ui.components.NeoBrutalIconButton
 import com.example.ui.components.NeoBrutalPillBadge
 import com.example.ui.components.TrackItemRow
 import com.example.ui.theme.neoBrutal
@@ -83,6 +87,9 @@ private val DEFAULT_HOME_CATEGORIES = listOf(
     HomeMoodCategory("Rock", listOf("rock", "metal", "alternative", "punk", "grunge", "guitar"))
 )
 
+private const val CATEGORY_RECENT = "__RECENT__"
+private const val CATEGORY_FAVOURITES = "__FAVOURITES__"
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen(
@@ -92,6 +99,8 @@ fun HomeScreen(
     val neo = MaterialTheme.neoBrutal
     val allTracks by viewModel.allTracks.collectAsState()
     val sortedHomeTracks by viewModel.sortedHomeTracks.collectAsState()
+    val recentlyPlayedTracks by viewModel.recentlyPlayedTracks.collectAsState()
+    val favoriteTracks by viewModel.favoriteTracks.collectAsState()
     val playerSettings by viewModel.playerSettings.collectAsState()
     val playlists by viewModel.playlists.collectAsState()
     val playbackState by viewModel.playbackState.collectAsState()
@@ -111,13 +120,20 @@ fun HomeScreen(
         }
     }
 
-    val filteredTracks = remember(sortedHomeTracks, selectedCategory) {
-        val cat = selectedCategory ?: return@remember sortedHomeTracks
-        val keywords = DEFAULT_HOME_CATEGORIES.find { it.label == cat }?.keywords
-            ?: listOf(cat.lowercase())
-        sortedHomeTracks.filter { track ->
-            val searchable = "${track.genre} ${track.title} ${track.album} ${track.artist}".lowercase()
-            keywords.any { kw -> searchable.contains(kw) }
+    val filteredTracks = remember(sortedHomeTracks, recentlyPlayedTracks, favoriteTracks, selectedCategory) {
+        when (selectedCategory) {
+            null -> sortedHomeTracks
+            CATEGORY_RECENT -> recentlyPlayedTracks
+            CATEGORY_FAVOURITES -> favoriteTracks
+            else -> {
+                val cat = selectedCategory!!
+                val keywords = DEFAULT_HOME_CATEGORIES.find { it.label == cat }?.keywords
+                    ?: listOf(cat.lowercase())
+                sortedHomeTracks.filter { track ->
+                    val searchable = "${track.genre} ${track.title} ${track.album} ${track.artist}".lowercase()
+                    keywords.any { kw -> searchable.contains(kw) }
+                }
+            }
         }
     }
 
@@ -126,29 +142,233 @@ fun HomeScreen(
             .fillMaxSize()
             .statusBarsPadding()
             .testTag("home_screen"),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 180.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 180.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // ── Top Yellow "Home" Pill Title ───────────────────────────────────────
+        // ── KOMI Retro-Industrial Top Header Strip ─────────────────────────────
         item {
-            NeoBrutalPillBadge(
-                text = "Home",
-                backgroundColor = neo.yellow,
-                textColor = neo.onYellow,
-                fontSize = 20,
-                horizontalPadding = 20.dp,
-                verticalPadding = 10.dp,
-                modifier = Modifier.testTag("home_title_badge")
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    NeoBrutalPillBadge(
+                        text = "SONIQ",
+                        backgroundColor = neo.buttonBg,
+                        textColor = neo.onButtonBg,
+                        fontSize = 19,
+                        cornerRadius = 4.dp,
+                        horizontalPadding = 14.dp,
+                        verticalPadding = 7.dp,
+                        modifier = Modifier.testTag("home_title_badge")
+                    )
+                    NeoBrutalPillBadge(
+                        text = "${allTracks.size} TRACKS",
+                        backgroundColor = neo.yellow,
+                        textColor = neo.onYellow,
+                        fontSize = 11,
+                        cornerRadius = 4.dp,
+                        horizontalPadding = 10.dp,
+                        verticalPadding = 6.dp
+                    )
+                }
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // Quick Bidirectional Asc/Desc Toggle
+                    NeoBrutalIconButton(
+                        onClick = { viewModel.toggleHomeSortDirection() },
+                        backgroundColor = neo.card,
+                        size = 44.dp,
+                        cornerRadius = 5.dp,
+                        modifier = Modifier.testTag("home_sort_direction_btn")
+                    ) {
+                        Icon(
+                            imageVector = if (playerSettings.homeSortAscending) {
+                                Icons.Default.ArrowUpward
+                            } else {
+                                Icons.Default.ArrowDownward
+                            },
+                            contentDescription = if (playerSettings.homeSortAscending) "Ascending Order" else "Descending Order",
+                            tint = neo.iconPrimary,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+
+                    // Sort Mode Picker Button
+                    NeoBrutalIconButton(
+                        onClick = { showSortDialog = true },
+                        backgroundColor = neo.card,
+                        size = 44.dp,
+                        cornerRadius = 5.dp,
+                        modifier = Modifier.testTag("home_sort_pill_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Sort,
+                            contentDescription = "Sort Mode",
+                            tint = neo.iconPrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
+                    // ⋮ Utility Menu
+                    Box {
+                        NeoBrutalIconButton(
+                            onClick = { showOverflowMenu = true },
+                            backgroundColor = neo.card,
+                            size = 44.dp,
+                            cornerRadius = 5.dp,
+                            modifier = Modifier.testTag("home_more_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.MoreVert,
+                                contentDescription = "Library & Player Options",
+                                tint = neo.iconPrimary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+
+                        DropdownMenu(
+                            expanded = showOverflowMenu,
+                            onDismissRequest = { showOverflowMenu = false },
+                            modifier = Modifier.background(neo.card)
+                        ) {
+                            DropdownMenuItem(
+                                text = {
+                                    Column {
+                                        Text("Sort", fontWeight = FontWeight.Bold, color = neo.textPrimary)
+                                        Text(
+                                            "${playerSettings.homeSortOption.displayName} (${if (playerSettings.homeSortAscending) "Asc" else "Desc"})",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = neo.buttonBg,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                },
+                                leadingIcon = { Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = null, tint = neo.buttonBg) },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    showSortDialog = true
+                                },
+                                modifier = Modifier.testTag("home_menu_sort_btn")
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Shuffle All (${allTracks.size})", fontWeight = FontWeight.SemiBold, color = neo.textPrimary) },
+                                leadingIcon = { Icon(Icons.Default.Shuffle, contentDescription = null, tint = neo.buttonBg) },
+                                onClick = {
+                                    if (allTracks.isNotEmpty()) {
+                                        viewModel.playTrackList(allTracks.shuffled())
+                                    }
+                                    showOverflowMenu = false
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        if (isScanning) "Scanning Storage..." else "Rescan Device Music",
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = neo.textPrimary
+                                    )
+                                },
+                                leadingIcon = { Icon(Icons.Default.Refresh, contentDescription = null, tint = neo.iconPrimary) },
+                                onClick = {
+                                    viewModel.rescanLocalLibrary()
+                                    showOverflowMenu = false
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Add Music Folder", fontWeight = FontWeight.SemiBold, color = neo.textPrimary) },
+                                leadingIcon = { Icon(Icons.Default.FolderOpen, contentDescription = null, tint = neo.iconPrimary) },
+                                onClick = {
+                                    folderPickerLauncher.launch(null)
+                                    showOverflowMenu = false
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Equalizer & Audio DSP", fontWeight = FontWeight.SemiBold, color = neo.textPrimary) },
+                                leadingIcon = { Icon(Icons.Default.Equalizer, contentDescription = null, tint = neo.iconPrimary) },
+                                onClick = {
+                                    viewModel.navigateTo(MainNavDestination.EQUALIZER)
+                                    showOverflowMenu = false
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Smart Music Scanner", fontWeight = FontWeight.SemiBold, color = neo.textPrimary) },
+                                leadingIcon = { Icon(Icons.Default.FilterList, contentDescription = null, tint = neo.iconPrimary) },
+                                onClick = {
+                                    viewModel.openSubScreen(SoniqSubScreen.SMART_SCANNER_SETTINGS)
+                                    showOverflowMenu = false
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Duplicate Songs", fontWeight = FontWeight.SemiBold, color = neo.textPrimary) },
+                                leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null, tint = neo.iconPrimary) },
+                                onClick = {
+                                    viewModel.openSubScreen(SoniqSubScreen.DUPLICATE_SONGS)
+                                    showOverflowMenu = false
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Settings", fontWeight = FontWeight.SemiBold, color = neo.textPrimary) },
+                                leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null, tint = neo.iconPrimary) },
+                                onClick = {
+                                    viewModel.navigateTo(MainNavDestination.SETTINGS)
+                                    showOverflowMenu = false
+                                }
+                            )
+                        }
+                    }
+                }
+            }
         }
 
-        // ── Row 1 Mood Chips: Romance, Relax, Feel good, Party ─────────────────
+        // ── Quick Library Filter Strip: Recent, Favourites + Moods ─────────────
         item {
             LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(vertical = 2.dp)
             ) {
-                items(DEFAULT_HOME_CATEGORIES.take(4), key = { it.label }) { cat ->
+                item(key = "chip_all") {
+                    NeoBrutalFilterChip(
+                        label = "All",
+                        isSelected = selectedCategory == null,
+                        selectedBackgroundColor = neo.buttonBg,
+                        selectedTextColor = neo.onButtonBg,
+                        onClick = { selectedCategory = null },
+                        modifier = Modifier.testTag("home_chip_all")
+                    )
+                }
+                item(key = "chip_recent") {
+                    NeoBrutalFilterChip(
+                        label = "Recent (${recentlyPlayedTracks.size})",
+                        isSelected = selectedCategory == CATEGORY_RECENT,
+                        selectedBackgroundColor = neo.yellow,
+                        selectedTextColor = neo.onYellow,
+                        onClick = {
+                            selectedCategory = if (selectedCategory == CATEGORY_RECENT) null else CATEGORY_RECENT
+                        },
+                        modifier = Modifier.testTag("home_chip_recent")
+                    )
+                }
+                item(key = "chip_favs") {
+                    NeoBrutalFilterChip(
+                        label = "Favourites (${favoriteTracks.size})",
+                        isSelected = selectedCategory == CATEGORY_FAVOURITES,
+                        selectedBackgroundColor = neo.buttonBg,
+                        selectedTextColor = neo.onButtonBg,
+                        onClick = {
+                            selectedCategory = if (selectedCategory == CATEGORY_FAVOURITES) null else CATEGORY_FAVOURITES
+                        },
+                        modifier = Modifier.testTag("home_chip_favorites")
+                    )
+                }
+                items(DEFAULT_HOME_CATEGORIES, key = { it.label }) { cat ->
                     val isSelected = selectedCategory == cat.label
                     NeoBrutalFilterChip(
                         label = cat.label,
@@ -164,148 +384,31 @@ fun HomeScreen(
             }
         }
 
-        // ── Row 2 Chip ("Rock" + any local genres) + Right ⋮ Utility Menu ──────
+        // ── Active Sort Indicator Strip ────────────────────────────────────────
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                FlowRow(
-                    modifier = Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    val rockCat = DEFAULT_HOME_CATEGORIES[4]
-                    val isRockSelected = selectedCategory == rockCat.label
-                    NeoBrutalFilterChip(
-                        label = rockCat.label,
-                        isSelected = isRockSelected,
-                        selectedBackgroundColor = neo.yellow,
-                        selectedTextColor = neo.onYellow,
-                        onClick = {
-                            selectedCategory = if (isRockSelected) null else rockCat.label
-                        },
-                        modifier = Modifier.testTag("home_chip_rock")
-                    )
-
-                    if (selectedCategory != null) {
-                        NeoBrutalFilterChip(
-                            label = "All (${allTracks.size})",
-                            isSelected = false,
-                            selectedBackgroundColor = neo.pink,
-                            selectedTextColor = neo.onPink,
-                            onClick = { selectedCategory = null },
-                            modifier = Modifier.testTag("home_chip_all")
-                        )
-                    }
-                }
-
-                Box {
-                    IconButton(
-                        onClick = { showOverflowMenu = true },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("home_more_btn")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.MoreVert,
-                            contentDescription = "Library & Player Options",
-                            tint = neo.textPrimary,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-
-                    DropdownMenu(
-                        expanded = showOverflowMenu,
-                        onDismissRequest = { showOverflowMenu = false },
-                        modifier = Modifier.background(neo.card)
-                    ) {
-                        DropdownMenuItem(
-                            text = {
-                                Column {
-                                    Text("Sort", fontWeight = FontWeight.SemiBold, color = neo.textPrimary)
-                                    Text(
-                                        playerSettings.homeSortOption.displayName,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = neo.pink,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            },
-                            leadingIcon = { Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = null, tint = neo.pink) },
-                            onClick = {
-                                showOverflowMenu = false
-                                showSortDialog = true
-                            },
-                            modifier = Modifier.testTag("home_menu_sort_btn")
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Shuffle All (${allTracks.size})", fontWeight = FontWeight.SemiBold, color = neo.textPrimary) },
-                            leadingIcon = { Icon(Icons.Default.Shuffle, contentDescription = null, tint = neo.pink) },
-                            onClick = {
-                                if (allTracks.isNotEmpty()) {
-                                    viewModel.playTrackList(allTracks.shuffled())
-                                }
-                                showOverflowMenu = false
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    if (isScanning) "Scanning Storage..." else "Rescan Device Music",
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = neo.textPrimary
-                                )
-                            },
-                            leadingIcon = { Icon(Icons.Default.Refresh, contentDescription = null, tint = neo.textPrimary) },
-                            onClick = {
-                                viewModel.rescanLocalLibrary()
-                                showOverflowMenu = false
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Add Music Folder", fontWeight = FontWeight.SemiBold, color = neo.textPrimary) },
-                            leadingIcon = { Icon(Icons.Default.FolderOpen, contentDescription = null, tint = neo.textPrimary) },
-                            onClick = {
-                                folderPickerLauncher.launch(null)
-                                showOverflowMenu = false
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Equalizer & Audio DSP", fontWeight = FontWeight.SemiBold, color = neo.textPrimary) },
-                            leadingIcon = { Icon(Icons.Default.Equalizer, contentDescription = null, tint = neo.textPrimary) },
-                            onClick = {
-                                viewModel.navigateTo(MainNavDestination.EQUALIZER)
-                                showOverflowMenu = false
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Smart Music Scanner", fontWeight = FontWeight.SemiBold, color = neo.textPrimary) },
-                            leadingIcon = { Icon(Icons.Default.FilterList, contentDescription = null, tint = neo.textPrimary) },
-                            onClick = {
-                                viewModel.openSubScreen(SoniqSubScreen.SMART_SCANNER_SETTINGS)
-                                showOverflowMenu = false
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Duplicate Songs", fontWeight = FontWeight.SemiBold, color = neo.textPrimary) },
-                            leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null, tint = neo.textPrimary) },
-                            onClick = {
-                                viewModel.openSubScreen(SoniqSubScreen.DUPLICATE_SONGS)
-                                showOverflowMenu = false
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Settings", fontWeight = FontWeight.SemiBold, color = neo.textPrimary) },
-                            leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null, tint = neo.textPrimary) },
-                            onClick = {
-                                viewModel.navigateTo(MainNavDestination.SETTINGS)
-                                showOverflowMenu = false
-                            }
-                        )
-                    }
-                }
+                Text(
+                    text = when (selectedCategory) {
+                        CATEGORY_RECENT -> "RECENTLY PLAYED (${filteredTracks.size})"
+                        CATEGORY_FAVOURITES -> "FAVOURITE TRACKS (${filteredTracks.size})"
+                        null -> "ALL MUSIC (${filteredTracks.size})"
+                        else -> "${selectedCategory!!.uppercase()} (${filteredTracks.size})"
+                    },
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 0.9.sp
+                    ),
+                    color = neo.sectionHeaderAccent
+                )
+                Text(
+                    text = "${playerSettings.homeSortOption.displayName} • ${if (playerSettings.homeSortAscending) "ASC" else "DESC"}",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = neo.textSecondary
+                )
             }
         }
 
@@ -315,24 +418,24 @@ fun HomeScreen(
                 NeoBrutalCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 12.dp),
-                    cornerRadius = 20.dp
+                        .padding(top = 8.dp),
+                    cornerRadius = 5.dp
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(24.dp),
+                            .padding(22.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Icon(
                             imageVector = Icons.Default.MusicNote,
                             contentDescription = null,
-                            tint = neo.pink,
-                            modifier = Modifier.size(44.dp)
+                            tint = neo.buttonBg,
+                            modifier = Modifier.size(40.dp)
                         )
-                        Spacer(modifier = Modifier.height(12.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            text = "No Local Music Found Yet",
+                            text = "NO LOCAL MUSIC FOUND",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                             color = neo.textPrimary,
                             textAlign = TextAlign.Center
@@ -344,23 +447,25 @@ fun HomeScreen(
                             color = neo.textSecondary,
                             textAlign = TextAlign.Center
                         )
-                        Spacer(modifier = Modifier.height(18.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             NeoBrutalPillBadge(
-                                text = "Scan Device",
-                                backgroundColor = neo.yellow,
-                                textColor = neo.onYellow,
-                                fontSize = 14,
+                                text = "SCAN DEVICE",
+                                backgroundColor = neo.buttonBg,
+                                textColor = neo.onButtonBg,
+                                fontSize = 13,
+                                cornerRadius = 4.dp,
                                 horizontalPadding = 16.dp,
                                 verticalPadding = 10.dp,
                                 onClick = { viewModel.rescanLocalLibrary() },
                                 modifier = Modifier.testTag("home_scan_device_btn")
                             )
                             NeoBrutalPillBadge(
-                                text = "Add Folder",
-                                backgroundColor = neo.cyan,
-                                textColor = neo.onCyan,
-                                fontSize = 14,
+                                text = "ADD FOLDER",
+                                backgroundColor = neo.yellow,
+                                textColor = neo.onYellow,
+                                fontSize = 13,
+                                cornerRadius = 4.dp,
                                 horizontalPadding = 16.dp,
                                 verticalPadding = 10.dp,
                                 onClick = { folderPickerLauncher.launch(null) },
@@ -374,16 +479,21 @@ fun HomeScreen(
             item {
                 NeoBrutalCard(
                     modifier = Modifier.fillMaxWidth(),
-                    cornerRadius = 18.dp
+                    cornerRadius = 5.dp
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(22.dp),
+                            .padding(20.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
+                        val catLabel = when (selectedCategory) {
+                            CATEGORY_RECENT -> "Recently Played"
+                            CATEGORY_FAVOURITES -> "Favourites"
+                            else -> selectedCategory ?: "selected"
+                        }
                         Text(
-                            text = "No '$selectedCategory' tracks in your library",
+                            text = "No '$catLabel' tracks yet",
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
                             color = neo.textPrimary,
                             textAlign = TextAlign.Center
@@ -394,12 +504,13 @@ fun HomeScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = neo.textSecondary
                         )
-                        Spacer(modifier = Modifier.height(14.dp))
+                        Spacer(modifier = Modifier.height(12.dp))
                         NeoBrutalPillBadge(
-                            text = "Show All Songs",
-                            backgroundColor = neo.yellow,
-                            textColor = neo.onYellow,
-                            fontSize = 14,
+                            text = "SHOW ALL SONGS",
+                            backgroundColor = neo.buttonBg,
+                            textColor = neo.onButtonBg,
+                            fontSize = 13,
+                            cornerRadius = 4.dp,
                             onClick = { selectedCategory = null }
                         )
                     }
@@ -467,13 +578,29 @@ fun HomeScreen(
         AlertDialog(
             onDismissRequest = { showSortDialog = false },
             containerColor = neo.card,
+            shape = RoundedCornerShape(6.dp),
             titleContentColor = neo.textPrimary,
             textContentColor = neo.textPrimary,
             title = {
-                Text(
-                    text = "Sort Songs",
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold)
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "SORT SONGS",
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold)
+                    )
+                    NeoBrutalPillBadge(
+                        text = if (playerSettings.homeSortAscending) "ASC ↑" else "DESC ↓",
+                        backgroundColor = neo.buttonBg,
+                        textColor = neo.onButtonBg,
+                        fontSize = 11,
+                        cornerRadius = 4.dp,
+                        onClick = { viewModel.toggleHomeSortDirection() },
+                        modifier = Modifier.testTag("sort_direction_toggle_btn")
+                    )
+                }
             },
             text = {
                 Column(
@@ -489,7 +616,7 @@ fun HomeScreen(
                                 .fillMaxWidth()
                                 .testTag("sort_option_${option.name.lowercase()}"),
                             backgroundColor = if (isSelected) neo.yellow else neo.background,
-                            cornerRadius = 12.dp,
+                            cornerRadius = 5.dp,
                             shadowOffsetX = 2.dp,
                             shadowOffsetY = 3.dp,
                             onClick = {
@@ -500,7 +627,7 @@ fun HomeScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    .padding(horizontal = 14.dp, vertical = 11.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -516,7 +643,7 @@ fun HomeScreen(
                                         imageVector = Icons.Default.Check,
                                         contentDescription = "${option.displayName} selected",
                                         tint = neo.onYellow,
-                                        modifier = Modifier.size(20.dp)
+                                        modifier = Modifier.size(18.dp)
                                     )
                                 }
                             }
@@ -528,8 +655,8 @@ fun HomeScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("sort_manage_custom_order_btn"),
-                        backgroundColor = neo.cyan,
-                        cornerRadius = 12.dp,
+                        backgroundColor = neo.buttonBg,
+                        cornerRadius = 5.dp,
                         shadowOffsetX = 2.dp,
                         shadowOffsetY = 3.dp,
                         onClick = {
@@ -538,9 +665,9 @@ fun HomeScreen(
                         }
                     ) {
                         Text(
-                            text = "Manage Custom Order",
+                            text = "MANAGE CUSTOM ORDER",
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
-                            color = neo.onCyan,
+                            color = neo.onButtonBg,
                             modifier = Modifier
                                 .align(Alignment.Center)
                                 .padding(vertical = 12.dp)
@@ -550,7 +677,7 @@ fun HomeScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showSortDialog = false }) {
-                    Text("Close", fontWeight = FontWeight.Bold, color = neo.textPrimary)
+                    Text("CLOSE", fontWeight = FontWeight.Bold, color = neo.textPrimary)
                 }
             }
         )

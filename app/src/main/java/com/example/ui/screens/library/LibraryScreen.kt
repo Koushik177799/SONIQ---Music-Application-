@@ -38,6 +38,8 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
@@ -45,10 +47,13 @@ import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOff
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -111,6 +116,7 @@ enum class SortOption(val displayName: String) {
 private enum class LibraryBrowseSection(val label: String) {
     PLAYLISTS("Playlists"),
     ALL_SONGS("All Songs"),
+    RECENTLY_PLAYED("Recent"),
     ALBUMS("Albums"),
     ARTISTS("Artists"),
     FOLDERS("Folders"),
@@ -132,6 +138,7 @@ fun LibraryScreen(
     val duplicateGroups by viewModel.duplicateGroups.collectAsState()
     val excludedFiles by viewModel.excludedAudioFiles.collectAsState()
     val favorites by viewModel.favoriteTracks.collectAsState()
+    val recentlyPlayedTracks by viewModel.recentlyPlayedTracks.collectAsState()
     val downloadedTracks by viewModel.downloadedTracks.collectAsState()
     val albums by viewModel.albums.collectAsState()
     val artists by viewModel.artists.collectAsState()
@@ -141,8 +148,13 @@ fun LibraryScreen(
     val playbackState by viewModel.playbackState.collectAsState()
 
     var activeSection by remember { mutableStateOf(LibraryBrowseSection.PLAYLISTS) }
+    var drilledAlbum by remember { mutableStateOf<LocalAlbum?>(null) }
+    var drilledArtist by remember { mutableStateOf<LocalArtist?>(null) }
+    var drilledFolder by remember { mutableStateOf<LocalFolder?>(null) }
+
     var showQualityFilterBar by remember { mutableStateOf(false) }
     var sortOption by remember { mutableStateOf(SortOption.TITLE) }
+    var sortAscending by remember { mutableStateOf(true) }
     var showSortMenu by remember { mutableStateOf(false) }
 
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
@@ -151,8 +163,14 @@ fun LibraryScreen(
     var editingArtworkTrack by remember { mutableStateOf<Track?>(null) }
     var addToPlaylistTrack by remember { mutableStateOf<Track?>(null) }
 
-    BackHandler(enabled = activeSection != LibraryBrowseSection.PLAYLISTS) {
-        activeSection = LibraryBrowseSection.PLAYLISTS
+    val hasDrillDown = drilledAlbum != null || drilledArtist != null || drilledFolder != null
+    BackHandler(enabled = hasDrillDown || activeSection != LibraryBrowseSection.PLAYLISTS) {
+        when {
+            drilledAlbum != null -> drilledAlbum = null
+            drilledArtist != null -> drilledArtist = null
+            drilledFolder != null -> drilledFolder = null
+            else -> activeSection = LibraryBrowseSection.PLAYLISTS
+        }
     }
 
     val folderPickerLauncher = rememberLauncherForActivityResult(
@@ -170,71 +188,105 @@ fun LibraryScreen(
     val downloadedCount = if (downloadedTracks.isNotEmpty()) downloadedTracks.size else 0
     val totalPlaylistCount = displayPlaylists.size + 1
 
+    val headerLabel = when {
+        drilledAlbum != null -> drilledAlbum?.title ?: "Album"
+        drilledArtist != null -> drilledArtist?.name ?: "Artist"
+        drilledFolder != null -> drilledFolder?.name ?: "Folder"
+        else -> activeSection.label
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
             .statusBarsPadding()
             .testTag("library_screen")
     ) {
-        // ── Top Bar matching Reference #4 ──────────────────────────────────────
+        // ── Compact KOMI Retro-Industrial Top Bar ─────────────────────────────
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 14.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (activeSection == LibraryBrowseSection.PLAYLISTS) {
+            if (activeSection == LibraryBrowseSection.PLAYLISTS && !hasDrillDown) {
                 NeoBrutalPillBadge(
-                    text = "Playlists",
-                    backgroundColor = neo.pink,
-                    textColor = neo.onPink,
-                    fontSize = 19,
-                    horizontalPadding = 20.dp,
-                    verticalPadding = 10.dp,
+                    text = "PLAYLISTS",
+                    backgroundColor = neo.buttonBg,
+                    textColor = neo.onButtonBg,
+                    fontSize = 18,
+                    cornerRadius = 4.dp,
+                    horizontalPadding = 16.dp,
+                    verticalPadding = 8.dp,
                     modifier = Modifier.testTag("library_title_badge")
                 )
             } else {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f, fill = false)
                 ) {
                     NeoBrutalIconButton(
-                        onClick = { activeSection = LibraryBrowseSection.PLAYLISTS },
+                        onClick = {
+                            when {
+                                drilledAlbum != null -> drilledAlbum = null
+                                drilledArtist != null -> drilledArtist = null
+                                drilledFolder != null -> drilledFolder = null
+                                else -> activeSection = LibraryBrowseSection.PLAYLISTS
+                            }
+                        },
                         size = 44.dp,
+                        cornerRadius = 5.dp,
                         modifier = Modifier.testTag("library_back_playlists_btn")
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                            contentDescription = "Back to Playlists",
-                            tint = neo.textPrimary,
+                            contentDescription = "Back",
+                            tint = neo.iconPrimary,
                             modifier = Modifier.size(26.dp)
                         )
                     }
                     NeoBrutalPillBadge(
-                        text = activeSection.label,
+                        text = headerLabel.uppercase(),
                         backgroundColor = if (activeSection == LibraryBrowseSection.DOWNLOADED) neo.cyan else neo.yellow,
                         textColor = if (activeSection == LibraryBrowseSection.DOWNLOADED) neo.onCyan else neo.onYellow,
-                        fontSize = 17,
-                        horizontalPadding = 16.dp,
-                        verticalPadding = 9.dp
+                        fontSize = 15,
+                        cornerRadius = 4.dp,
+                        horizontalPadding = 14.dp,
+                        verticalPadding = 8.dp
                     )
                 }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (activeSection == LibraryBrowseSection.ALL_SONGS) {
+                    NeoBrutalIconButton(
+                        onClick = { sortAscending = !sortAscending },
+                        backgroundColor = neo.card,
+                        size = 48.dp,
+                        cornerRadius = 5.dp,
+                        modifier = Modifier.testTag("library_sort_direction_btn")
+                    ) {
+                        Icon(
+                            imageVector = if (sortAscending) Icons.Default.ArrowUpward else Icons.Default.ArrowDownward,
+                            contentDescription = if (sortAscending) "Ascending Order" else "Descending Order",
+                            tint = neo.iconPrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
                     Box {
                         NeoBrutalIconButton(
                             onClick = { showSortMenu = true },
                             backgroundColor = neo.card,
                             size = 48.dp,
+                            cornerRadius = 5.dp,
                             modifier = Modifier.testTag("sort_menu_btn")
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Sort,
                                 contentDescription = "Sort Songs",
-                                tint = neo.textPrimary
+                                tint = neo.iconPrimary
                             )
                         }
                         DropdownMenu(
@@ -247,6 +299,10 @@ fun LibraryScreen(
                                     text = { Text(option.displayName, fontWeight = FontWeight.SemiBold, color = neo.textPrimary) },
                                     onClick = {
                                         sortOption = option
+                                        sortAscending = when (option) {
+                                            SortOption.DURATION, SortOption.DATE_ADDED -> false
+                                            else -> true
+                                        }
                                         showSortMenu = false
                                     }
                                 )
@@ -260,6 +316,7 @@ fun LibraryScreen(
                     onClick = { showCreatePlaylistDialog = true },
                     backgroundColor = neo.yellow,
                     size = 48.dp,
+                    cornerRadius = 5.dp,
                     modifier = Modifier.testTag("create_playlist_btn")
                 ) {
                     Icon(
@@ -273,6 +330,9 @@ fun LibraryScreen(
                 // Cyan Download / Offline Tracks Button
                 NeoBrutalIconButton(
                     onClick = {
+                        drilledAlbum = null
+                        drilledArtist = null
+                        drilledFolder = null
                         activeSection = if (activeSection == LibraryBrowseSection.DOWNLOADED) {
                             LibraryBrowseSection.ALL_SONGS
                         } else {
@@ -281,6 +341,7 @@ fun LibraryScreen(
                     },
                     backgroundColor = neo.cyan,
                     size = 48.dp,
+                    cornerRadius = 5.dp,
                     modifier = Modifier.testTag("library_downloads_btn")
                 ) {
                     Icon(
@@ -294,40 +355,89 @@ fun LibraryScreen(
         }
 
         // ── Main Content ───────────────────────────────────────────────────────
-        when (activeSection) {
-            LibraryBrowseSection.PLAYLISTS -> {
+        when {
+            drilledAlbum != null -> {
+                val album = drilledAlbum!!
+                val albumTracks = remember(allTracks, album.title) {
+                    allTracks.filter { it.album == album.title }
+                }
+                DrillDownTrackList(
+                    title = album.title,
+                    subtitle = "${album.artist} • ${albumTracks.size} tracks",
+                    coverUrl = album.coverUrl,
+                    tracks = albumTracks,
+                    viewModel = viewModel,
+                    playbackState = playbackState,
+                    onEditArtwork = { editingArtworkTrack = it },
+                    onAddToPlaylist = { addToPlaylistTrack = it }
+                )
+            }
+
+            drilledArtist != null -> {
+                val artist = drilledArtist!!
+                val artistTracks = remember(allTracks, artist.name) {
+                    allTracks.filter { it.artist == artist.name }
+                }
+                DrillDownTrackList(
+                    title = artist.name,
+                    subtitle = "${artistTracks.size} songs",
+                    coverUrl = artist.coverUrl,
+                    tracks = artistTracks,
+                    viewModel = viewModel,
+                    playbackState = playbackState,
+                    onEditArtwork = { editingArtworkTrack = it },
+                    onAddToPlaylist = { addToPlaylistTrack = it }
+                )
+            }
+
+            drilledFolder != null -> {
+                val folder = drilledFolder!!
+                val folderTracks = remember(allTracks, folder.path) {
+                    allTracks.filter { it.folderPath == folder.path }
+                }
+                DrillDownTrackList(
+                    title = folder.name,
+                    subtitle = "${folderTracks.size} songs • ${folder.path}",
+                    coverUrl = folderTracks.firstOrNull()?.coverUrl ?: "",
+                    tracks = folderTracks,
+                    viewModel = viewModel,
+                    playbackState = playbackState,
+                    onEditArtwork = { editingArtworkTrack = it },
+                    onAddToPlaylist = { addToPlaylistTrack = it }
+                )
+            }
+
+            activeSection == LibraryBrowseSection.PLAYLISTS -> {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 180.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 180.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    // Yellow "N PLAYLISTS" pill badge matching Reference #4
                     item {
                         NeoBrutalPillBadge(
                             text = "$totalPlaylistCount PLAYLISTS",
                             backgroundColor = neo.yellow,
                             textColor = neo.onYellow,
-                            fontSize = 13,
-                            cornerRadius = 12.dp,
-                            horizontalPadding = 14.dp,
-                            verticalPadding = 7.dp
+                            fontSize = 12,
+                            cornerRadius = 4.dp,
+                            horizontalPadding = 12.dp,
+                            verticalPadding = 6.dp
                         )
                     }
 
-                    // Framed Playlist Container with overlapping badge feel (Reference #4)
                     item {
                         Box(modifier = Modifier.fillMaxWidth()) {
                             NeoBrutalCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(top = 12.dp),
-                                cornerRadius = 22.dp
+                                    .padding(top = 10.dp),
+                                cornerRadius = 5.dp
                             ) {
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(start = 10.dp, end = 10.dp, top = 26.dp, bottom = 12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                        .padding(start = 10.dp, end = 10.dp, top = 24.dp, bottom = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     displayPlaylists.forEach { playlist ->
                                         val ids = viewModel.repository.parseTrackIds(playlist.trackIdsJson)
@@ -346,7 +456,6 @@ fun LibraryScreen(
                                         )
                                     }
 
-                                    // Virtual Downloaded Card (Matches Reference #4 bottom card)
                                     NeoBrutalPlaylistRow(
                                         title = "Downloaded",
                                         subtitle = "$downloadedCount tracks",
@@ -358,15 +467,14 @@ fun LibraryScreen(
                                 }
                             }
 
-                            // Overlapping Yellow Badge on top-left border of the Playlists frame
                             NeoBrutalPillBadge(
                                 text = "$totalPlaylistCount PLAYLISTS",
                                 backgroundColor = neo.yellow,
                                 textColor = neo.onYellow,
-                                fontSize = 12,
-                                cornerRadius = 12.dp,
-                                horizontalPadding = 12.dp,
-                                verticalPadding = 5.dp,
+                                fontSize = 11,
+                                cornerRadius = 4.dp,
+                                horizontalPadding = 10.dp,
+                                verticalPadding = 4.dp,
                                 modifier = Modifier
                                     .padding(start = 6.dp)
                                     .offset(y = (-2).dp)
@@ -374,21 +482,20 @@ fun LibraryScreen(
                         }
                     }
 
-                    // Offline Library Browse & Scanner Tools (preserves all existing library tabs & smart scanner)
                     item {
-                        Spacer(modifier = Modifier.height(6.dp))
+                        Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = "LIBRARY & TOOLS",
                             style = MaterialTheme.typography.labelLarge.copy(
                                 fontWeight = FontWeight.ExtraBold,
                                 letterSpacing = 1.sp
                             ),
-                            color = neo.textSecondary,
+                            color = neo.sectionHeaderAccent,
                             modifier = Modifier.padding(vertical = 4.dp)
                         )
                         FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             NeoBrutalFilterChip(
                                 label = "All Songs (${allTracks.size})",
@@ -397,6 +504,14 @@ fun LibraryScreen(
                                 selectedTextColor = neo.onYellow,
                                 onClick = { activeSection = LibraryBrowseSection.ALL_SONGS },
                                 modifier = Modifier.testTag("library_tab_0")
+                            )
+                            NeoBrutalFilterChip(
+                                label = "Recent (${recentlyPlayedTracks.size})",
+                                isSelected = false,
+                                selectedBackgroundColor = neo.buttonBg,
+                                selectedTextColor = neo.onButtonBg,
+                                onClick = { activeSection = LibraryBrowseSection.RECENTLY_PLAYED },
+                                modifier = Modifier.testTag("library_tab_recent")
                             )
                             NeoBrutalFilterChip(
                                 label = "Albums (${albums.size})",
@@ -433,8 +548,8 @@ fun LibraryScreen(
                             NeoBrutalFilterChip(
                                 label = "Favourites (${favorites.size})",
                                 isSelected = false,
-                                selectedBackgroundColor = neo.pink,
-                                selectedTextColor = neo.onPink,
+                                selectedBackgroundColor = neo.buttonBg,
+                                selectedTextColor = neo.onButtonBg,
                                 onClick = { activeSection = LibraryBrowseSection.FAVOURITES },
                                 modifier = Modifier.testTag("library_tab_7")
                             )
@@ -473,8 +588,8 @@ fun LibraryScreen(
                             NeoBrutalFilterChip(
                                 label = "Rescan",
                                 isSelected = false,
-                                selectedBackgroundColor = neo.pink,
-                                selectedTextColor = neo.onPink,
+                                selectedBackgroundColor = neo.buttonBg,
+                                selectedTextColor = neo.onButtonBg,
                                 onClick = { viewModel.rescanLocalLibrary() },
                                 modifier = Modifier.testTag("library_rescan_btn")
                             )
@@ -483,20 +598,20 @@ fun LibraryScreen(
                 }
             }
 
-            LibraryBrowseSection.ALL_SONGS -> {
+            activeSection == LibraryBrowseSection.ALL_SONGS -> {
                 Column(modifier = Modifier.fillMaxSize()) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 18.dp, vertical = 4.dp),
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         NeoBrutalFilterChip(
                             label = if (qualityFilter.isActive) "Filtered (${filteredAllTracks.size})" else "Quality Filter",
                             isSelected = showQualityFilterBar || qualityFilter.isActive,
-                            selectedBackgroundColor = neo.pink,
-                            selectedTextColor = neo.onPink,
+                            selectedBackgroundColor = neo.buttonBg,
+                            selectedTextColor = neo.onButtonBg,
                             onClick = { showQualityFilterBar = !showQualityFilterBar },
                             modifier = Modifier.testTag("library_quality_filter_btn")
                         )
@@ -517,8 +632,8 @@ fun LibraryScreen(
                         NeoBrutalCard(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 18.dp, vertical = 6.dp),
-                            cornerRadius = 16.dp
+                                .padding(horizontal = 16.dp, vertical = 6.dp),
+                            cornerRadius = 5.dp
                         ) {
                             Column(modifier = Modifier.padding(12.dp)) {
                                 Row(
@@ -533,7 +648,7 @@ fun LibraryScreen(
                                     )
                                     if (qualityFilter.isActive) {
                                         TextButton(onClick = { viewModel.resetLibraryQualityFilter() }) {
-                                            Text("Clear", color = neo.pink, fontWeight = FontWeight.Bold)
+                                            Text("Clear", color = neo.buttonBg, fontWeight = FontWeight.Bold)
                                         }
                                     }
                                 }
@@ -601,13 +716,14 @@ fun LibraryScreen(
                         }
                     }
 
-                    val sortedTracks = remember(filteredAllTracks, sortOption) {
-                        when (sortOption) {
+                    val sortedTracks = remember(filteredAllTracks, sortOption, sortAscending) {
+                        val base = when (sortOption) {
                             SortOption.TITLE -> filteredAllTracks.sortedBy { it.title.lowercase() }
                             SortOption.ARTIST -> filteredAllTracks.sortedBy { it.artist.lowercase() }
-                            SortOption.DURATION -> filteredAllTracks.sortedByDescending { it.durationMs }
-                            SortOption.DATE_ADDED -> filteredAllTracks.sortedByDescending { it.dateAdded }
+                            SortOption.DURATION -> filteredAllTracks.sortedBy { it.durationMs }
+                            SortOption.DATE_ADDED -> filteredAllTracks.sortedBy { it.dateAdded }
                         }
+                        if (sortAscending) base else base.reversed()
                     }
                     TrackListTab(
                         tracks = sortedTracks,
@@ -619,18 +735,35 @@ fun LibraryScreen(
                 }
             }
 
-            LibraryBrowseSection.ALBUMS -> AlbumsGridTab(albums = albums, allTracks = allTracks, viewModel = viewModel)
-            LibraryBrowseSection.ARTISTS -> ArtistsGridTab(artists = artists, allTracks = allTracks, viewModel = viewModel)
-            LibraryBrowseSection.FOLDERS -> FoldersListTab(folders = folders, allTracks = allTracks, viewModel = viewModel)
-            LibraryBrowseSection.GENRES -> GenresListTab(genres = genres, allTracks = allTracks, viewModel = viewModel)
-            LibraryBrowseSection.FAVOURITES -> TrackListTab(
+            activeSection == LibraryBrowseSection.RECENTLY_PLAYED -> TrackListTab(
+                tracks = recentlyPlayedTracks,
+                viewModel = viewModel,
+                playbackState = playbackState,
+                onEditArtwork = { editingArtworkTrack = it },
+                onAddToPlaylist = { addToPlaylistTrack = it }
+            )
+            activeSection == LibraryBrowseSection.ALBUMS -> AlbumsGridTab(
+                albums = albums,
+                onSelectAlbum = { drilledAlbum = it }
+            )
+            activeSection == LibraryBrowseSection.ARTISTS -> ArtistsGridTab(
+                artists = artists,
+                onSelectArtist = { drilledArtist = it }
+            )
+            activeSection == LibraryBrowseSection.FOLDERS -> FoldersListTab(
+                folders = folders,
+                viewModel = viewModel,
+                onSelectFolder = { drilledFolder = it }
+            )
+            activeSection == LibraryBrowseSection.GENRES -> GenresListTab(genres = genres, allTracks = allTracks, viewModel = viewModel)
+            activeSection == LibraryBrowseSection.FAVOURITES -> TrackListTab(
                 tracks = favorites,
                 viewModel = viewModel,
                 playbackState = playbackState,
                 onEditArtwork = { editingArtworkTrack = it },
                 onAddToPlaylist = { addToPlaylistTrack = it }
             )
-            LibraryBrowseSection.DOWNLOADED -> {
+            activeSection == LibraryBrowseSection.DOWNLOADED -> {
                 TrackListTab(
                     tracks = downloadedTracks,
                     viewModel = viewModel,
@@ -738,6 +871,156 @@ fun LibraryScreen(
 }
 
 @Composable
+private fun DrillDownTrackList(
+    title: String,
+    subtitle: String,
+    coverUrl: String,
+    tracks: List<Track>,
+    viewModel: SoniqViewModel,
+    playbackState: com.example.data.audio.PlaybackState,
+    onEditArtwork: (Track) -> Unit,
+    onAddToPlaylist: (Track) -> Unit
+) {
+    val neo = MaterialTheme.neoBrutal
+    LazyColumn(
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 180.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier.fillMaxSize().testTag("library_drilldown_list")
+    ) {
+        item {
+            NeoBrutalCard(
+                modifier = Modifier.fillMaxWidth(),
+                cornerRadius = 5.dp
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(64.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .border(2.dp, neo.border, RoundedCornerShape(4.dp))
+                        ) {
+                            SoniqArtworkImage(
+                                model = coverUrl,
+                                contentDescription = title,
+                                shape = RoundedCornerShape(4.dp),
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                color = neo.textPrimary,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = subtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = neo.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        NeoBrutalCard(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("drilldown_play_all_btn"),
+                            backgroundColor = neo.buttonBg,
+                            cornerRadius = 4.dp,
+                            shadowOffsetX = 2.dp,
+                            shadowOffsetY = 3.dp,
+                            onClick = { if (tracks.isNotEmpty()) viewModel.playTrackList(tracks, 0) }
+                        ) {
+                            Row(
+                                modifier = Modifier.align(Alignment.Center),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Default.PlayArrow, contentDescription = null, tint = neo.onButtonBg, modifier = Modifier.size(20.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("PLAY ALL", fontWeight = FontWeight.ExtraBold, color = neo.onButtonBg, fontSize = 13.sp)
+                            }
+                        }
+
+                        NeoBrutalCard(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("drilldown_shuffle_btn"),
+                            backgroundColor = neo.yellow,
+                            cornerRadius = 4.dp,
+                            shadowOffsetX = 2.dp,
+                            shadowOffsetY = 3.dp,
+                            onClick = { if (tracks.isNotEmpty()) viewModel.playTrackList(tracks.shuffled(), 0) }
+                        ) {
+                            Row(
+                                modifier = Modifier.align(Alignment.Center),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Default.Shuffle, contentDescription = null, tint = neo.onYellow, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("SHUFFLE", fontWeight = FontWeight.ExtraBold, color = neo.onYellow, fontSize = 13.sp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (tracks.isEmpty()) {
+            item {
+                NeoBrutalCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 5.dp) {
+                    Text(
+                        text = "No tracks found here",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                        color = neo.textSecondary,
+                        modifier = Modifier.padding(18.dp)
+                    )
+                }
+            }
+        } else {
+            items(tracks, key = { it.id }) { track ->
+                val isCurrent = playbackState.currentTrack?.id == track.id
+                TrackItemRow(
+                    track = track,
+                    isCurrentTrack = isCurrent,
+                    isPlaying = isCurrent && playbackState.isPlaying,
+                    onClick = {
+                        val idx = tracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+                        viewModel.playTrackList(tracks, idx)
+                    },
+                    onToggleFavorite = { viewModel.toggleFavorite(track) },
+                    onAddToQueue = { viewModel.addToQueue(track) },
+                    onPlayNext = { viewModel.playNext(track) },
+                    onAddToPlaylist = { onAddToPlaylist(track) },
+                    onDownload = { viewModel.downloadTrack(track) },
+                    onRemoveDownload = { viewModel.removeDownload(track.id) },
+                    onEditArtwork = onEditArtwork,
+                    onMarkAsRingtone = {
+                        viewModel.markTrackClassification(it, UserOverrideDecision.MARK_RINGTONE)
+                    },
+                    onExcludeFromLibrary = {
+                        viewModel.markTrackClassification(it, UserOverrideDecision.EXCLUDE_MANUAL)
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun NeoBrutalPlaylistRow(
     title: String,
     subtitle: String,
@@ -749,9 +1032,9 @@ private fun NeoBrutalPlaylistRow(
     val neo = MaterialTheme.neoBrutal
     NeoBrutalCard(
         modifier = modifier.fillMaxWidth(),
-        cornerRadius = 18.dp,
-        shadowOffsetX = 3.dp,
-        shadowOffsetY = 4.dp,
+        cornerRadius = 5.dp,
+        shadowOffsetX = 2.5.dp,
+        shadowOffsetY = 3.5.dp,
         onClick = onClick
     ) {
         Row(
@@ -763,30 +1046,30 @@ private fun NeoBrutalPlaylistRow(
             if (useYellowIconBox || coverUrl.isBlank()) {
                 Box(
                     modifier = Modifier
-                        .size(54.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .size(52.dp)
+                        .clip(RoundedCornerShape(4.dp))
                         .background(neo.yellow)
-                        .border(2.dp, neo.border, RoundedCornerShape(14.dp)),
+                        .border(2.dp, neo.border, RoundedCornerShape(4.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.PlaylistPlay,
                         contentDescription = null,
                         tint = neo.onYellow,
-                        modifier = Modifier.size(30.dp)
+                        modifier = Modifier.size(28.dp)
                     )
                 }
             } else {
                 Box(
                     modifier = Modifier
-                        .size(54.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .border(2.dp, neo.border, RoundedCornerShape(14.dp))
+                        .size(52.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .border(2.dp, neo.border, RoundedCornerShape(4.dp))
                 ) {
                     SoniqArtworkImage(
                         model = coverUrl,
                         contentDescription = title,
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(4.dp),
                         modifier = Modifier.fillMaxSize()
                     )
                 }
@@ -824,12 +1107,11 @@ private fun TrackListTab(
     onEditArtwork: (Track) -> Unit,
     onAddToPlaylist: (Track) -> Unit
 ) {
-    val neo = MaterialTheme.neoBrutal
     if (tracks.isEmpty()) {
         EmptyTabPrompt("No tracks in this view")
     } else {
         LazyColumn(
-            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 180.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 180.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.fillMaxSize()
         ) {
@@ -865,8 +1147,7 @@ private fun TrackListTab(
 @Composable
 private fun AlbumsGridTab(
     albums: List<LocalAlbum>,
-    allTracks: List<Track>,
-    viewModel: SoniqViewModel
+    onSelectAlbum: (LocalAlbum) -> Unit
 ) {
     val neo = MaterialTheme.neoBrutal
     if (albums.isEmpty()) {
@@ -874,34 +1155,29 @@ private fun AlbumsGridTab(
     } else {
         LazyVerticalGrid(
             columns = GridCells.Fixed(2),
-            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 180.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 180.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.fillMaxSize()
         ) {
-            items(albums) { album ->
+            items(albums, key = { "${it.title}_${it.artist}" }) { album ->
                 NeoBrutalCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    cornerRadius = 18.dp,
-                    onClick = {
-                        val albumTracks = allTracks.filter { it.album == album.title }
-                        if (albumTracks.isNotEmpty()) {
-                            viewModel.playTrackList(albumTracks)
-                        }
-                    }
+                    modifier = Modifier.fillMaxWidth().testTag("album_card_${album.title}"),
+                    cornerRadius = 5.dp,
+                    onClick = { onSelectAlbum(album) }
                 ) {
                     Column(modifier = Modifier.padding(10.dp)) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(136.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .border(1.8.dp, neo.border, RoundedCornerShape(12.dp))
+                                .clip(RoundedCornerShape(4.dp))
+                                .border(1.8.dp, neo.border, RoundedCornerShape(4.dp))
                         ) {
                             SoniqArtworkImage(
                                 model = album.coverUrl,
                                 contentDescription = album.title,
-                                shape = RoundedCornerShape(12.dp),
+                                shape = RoundedCornerShape(4.dp),
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
@@ -930,8 +1206,7 @@ private fun AlbumsGridTab(
 @Composable
 private fun ArtistsGridTab(
     artists: List<LocalArtist>,
-    allTracks: List<Track>,
-    viewModel: SoniqViewModel
+    onSelectArtist: (LocalArtist) -> Unit
 ) {
     val neo = MaterialTheme.neoBrutal
     if (artists.isEmpty()) {
@@ -939,21 +1214,16 @@ private fun ArtistsGridTab(
     } else {
         LazyVerticalGrid(
             columns = GridCells.Fixed(2),
-            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 180.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 180.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.fillMaxSize()
         ) {
-            items(artists) { artist ->
+            items(artists, key = { it.name }) { artist ->
                 NeoBrutalCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    cornerRadius = 18.dp,
-                    onClick = {
-                        val artistTracks = allTracks.filter { it.artist == artist.name }
-                        if (artistTracks.isNotEmpty()) {
-                            viewModel.playTrackList(artistTracks)
-                        }
-                    }
+                    modifier = Modifier.fillMaxWidth().testTag("artist_card_${artist.name}"),
+                    cornerRadius = 5.dp,
+                    onClick = { onSelectArtist(artist) }
                 ) {
                     Column(
                         modifier = Modifier
@@ -964,9 +1234,9 @@ private fun ArtistsGridTab(
                         Box(
                             modifier = Modifier
                                 .size(74.dp)
-                                .clip(CircleShape)
+                                .clip(RoundedCornerShape(5.dp))
                                 .background(neo.yellow)
-                                .border(2.dp, neo.border, CircleShape),
+                                .border(2.dp, neo.border, RoundedCornerShape(5.dp)),
                             contentAlignment = Alignment.Center
                         ) {
                             if (artist.coverUrl.isNotBlank()) {
@@ -1008,28 +1278,23 @@ private fun ArtistsGridTab(
 @Composable
 private fun FoldersListTab(
     folders: List<LocalFolder>,
-    allTracks: List<Track>,
-    viewModel: SoniqViewModel
+    viewModel: SoniqViewModel,
+    onSelectFolder: (LocalFolder) -> Unit
 ) {
     val neo = MaterialTheme.neoBrutal
     if (folders.isEmpty()) {
         EmptyTabPrompt("No local audio folders found")
     } else {
         LazyColumn(
-            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 180.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 180.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.fillMaxSize()
         ) {
-            items(folders) { folder ->
+            items(folders, key = { it.path }) { folder ->
                 NeoBrutalCard(
                     modifier = Modifier.fillMaxWidth(),
-                    cornerRadius = 18.dp,
-                    onClick = {
-                        val folderTracks = allTracks.filter { it.folderPath == folder.path }
-                        if (folderTracks.isNotEmpty()) {
-                            viewModel.playTrackList(folderTracks)
-                        }
-                    }
+                    cornerRadius = 5.dp,
+                    onClick = { onSelectFolder(folder) }
                 ) {
                     Row(
                         modifier = Modifier
@@ -1040,9 +1305,9 @@ private fun FoldersListTab(
                         Box(
                             modifier = Modifier
                                 .size(46.dp)
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(RoundedCornerShape(4.dp))
                                 .background(neo.yellow)
-                                .border(1.8.dp, neo.border, RoundedCornerShape(12.dp)),
+                                .border(1.8.dp, neo.border, RoundedCornerShape(4.dp)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
@@ -1070,7 +1335,7 @@ private fun FoldersListTab(
                             )
                         }
                         IconButton(onClick = { viewModel.rescanFolder(folder.path) }) {
-                            Icon(Icons.Default.Refresh, contentDescription = "Rescan folder", tint = neo.pink)
+                            Icon(Icons.Default.Refresh, contentDescription = "Rescan folder", tint = neo.buttonBg)
                         }
                         IconButton(onClick = { viewModel.addExcludedFolder(folder.path) }) {
                             Icon(Icons.Default.FolderOff, contentDescription = "Exclude folder", tint = neo.textSecondary)
@@ -1093,14 +1358,14 @@ private fun GenresListTab(
         EmptyTabPrompt("No genres found")
     } else {
         LazyColumn(
-            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 180.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 180.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.fillMaxSize()
         ) {
-            items(genres) { genre ->
+            items(genres, key = { it.name }) { genre ->
                 NeoBrutalCard(
                     modifier = Modifier.fillMaxWidth(),
-                    cornerRadius = 18.dp,
+                    cornerRadius = 5.dp,
                     onClick = {
                         val genreTracks = allTracks.filter { it.genre == genre.name }
                         if (genreTracks.isNotEmpty()) {
@@ -1125,7 +1390,7 @@ private fun GenresListTab(
                             backgroundColor = neo.yellow,
                             textColor = neo.onYellow,
                             fontSize = 12,
-                            cornerRadius = 10.dp,
+                            cornerRadius = 4.dp,
                             horizontalPadding = 10.dp,
                             verticalPadding = 4.dp
                         )
@@ -1145,7 +1410,7 @@ private fun EmptyTabPrompt(message: String) {
             .padding(24.dp),
         contentAlignment = Alignment.Center
     ) {
-        NeoBrutalCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 18.dp) {
+        NeoBrutalCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 5.dp) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1155,7 +1420,7 @@ private fun EmptyTabPrompt(message: String) {
                 Icon(
                     imageVector = Icons.Default.MusicNote,
                     contentDescription = null,
-                    tint = neo.pink,
+                    tint = neo.buttonBg,
                     modifier = Modifier.size(40.dp)
                 )
                 Spacer(modifier = Modifier.height(10.dp))

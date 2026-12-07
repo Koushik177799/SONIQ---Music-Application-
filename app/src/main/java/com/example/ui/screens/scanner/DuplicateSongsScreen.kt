@@ -112,6 +112,7 @@ fun DuplicateSongsScreen(
                 NeoBrutalIconButton(
                     onClick = onBack,
                     size = 48.dp,
+                    cornerRadius = 5.dp,
                     modifier = Modifier.testTag("duplicates_back_btn")
                 ) {
                     Icon(
@@ -150,7 +151,7 @@ fun DuplicateSongsScreen(
 
         statusMessage?.let { msg ->
             LiquidGlassCard(
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(5.dp),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp)
             ) {
                 Row(
@@ -286,7 +287,7 @@ private fun DuplicateGroupCard(
     onRequestDeleteFile: (Track) -> Unit,
     onPlayTrack: (Track) -> Unit
 ) {
-    LiquidGlassCard(shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
+    LiquidGlassCard(shape = RoundedCornerShape(5.dp), modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp)) {
             // Group Header & Confidence
             Row(
@@ -366,16 +367,16 @@ private fun DuplicateGroupCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(vertical = 5.dp)
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(RoundedCornerShape(5.dp))
                         .background(
                             if (isRecommended) Color(0xFF10B981).copy(alpha = 0.10f)
                             else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f)
                         )
                         .border(
-                            width = if (isRecommended) 1.2.dp else 0.6.dp,
-                            color = if (isRecommended) Color(0xFF10B981).copy(alpha = 0.5f)
-                            else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
-                            shape = RoundedCornerShape(16.dp)
+                            width = if (isRecommended) 1.5.dp else 1.dp,
+                            color = if (isRecommended) Color(0xFF10B981).copy(alpha = 0.6f)
+                            else MaterialTheme.neoBrutal.border.copy(alpha = 0.35f),
+                            shape = RoundedCornerShape(5.dp)
                         )
                         .padding(12.dp)
                 ) {
@@ -386,7 +387,7 @@ private fun DuplicateGroupCard(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
+                                    .clip(RoundedCornerShape(4.dp))
                                     .background(Color(0xFF10B981))
                                     .padding(horizontal = 6.dp, vertical = 2.dp)
                             ) {
@@ -421,8 +422,8 @@ private fun DuplicateGroupCard(
                         SoniqArtworkImage(
                             model = track.coverUrl,
                             contentDescription = track.title,
-                            modifier = Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)),
-                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.size(44.dp).clip(RoundedCornerShape(4.dp)),
+                            shape = RoundedCornerShape(4.dp),
                             iconSize = 20.dp
                         )
                         Spacer(modifier = Modifier.width(10.dp))

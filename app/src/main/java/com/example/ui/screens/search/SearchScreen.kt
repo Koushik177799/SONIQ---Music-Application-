@@ -72,86 +72,51 @@ fun SearchScreen(
     val keyboard = LocalSoftwareKeyboardController.current
 
     val searchQuery by viewModel.searchQuery.collectAsState()
+    val selectedCategoryIndex by viewModel.searchCategoryIndex.collectAsState()
+    val searchResults by viewModel.searchResults.collectAsState()
     val allTracks by viewModel.allTracks.collectAsState()
     val albums by viewModel.albums.collectAsState()
     val artists by viewModel.artists.collectAsState()
     val playlists by viewModel.playlists.collectAsState()
-    val folders by viewModel.folders.collectAsState()
     val playbackState by viewModel.playbackState.collectAsState()
 
-    var selectedCategoryIndex by remember { mutableIntStateOf(0) }
     // Strictly offline local categories — NO Videos tab
     val categories = listOf("All", "Songs", "Albums", "Artists", "Playlists", "Folders", "Lyrics")
 
     var editingArtworkTrack by remember { mutableStateOf<Track?>(null) }
     var addToPlaylistTrack by remember { mutableStateOf<Track?>(null) }
 
-    val q = searchQuery.trim().lowercase()
-
-    val matchingSongs = remember(q, selectedCategoryIndex, allTracks) {
-        if (q.isEmpty()) emptyList()
-        else when (selectedCategoryIndex) {
-            0 -> allTracks.filter {
-                it.title.lowercase().contains(q) ||
-                    it.artist.lowercase().contains(q) ||
-                    it.album.lowercase().contains(q) ||
-                    it.folderName.lowercase().contains(q) ||
-                    it.lyrics.lowercase().contains(q)
-            }
-            1 -> allTracks.filter { it.title.lowercase().contains(q) || it.artist.lowercase().contains(q) }
-            6 -> allTracks.filter { it.lyrics.lowercase().contains(q) }
-            else -> emptyList()
-        }
-    }
-
-    val matchingAlbums = remember(q, selectedCategoryIndex, albums) {
-        if (q.isEmpty() || (selectedCategoryIndex != 0 && selectedCategoryIndex != 2)) emptyList()
-        else albums.filter { it.title.lowercase().contains(q) || it.artist.lowercase().contains(q) }
-    }
-
-    val matchingArtists = remember(q, selectedCategoryIndex, artists) {
-        if (q.isEmpty() || (selectedCategoryIndex != 0 && selectedCategoryIndex != 3)) emptyList()
-        else artists.filter { it.name.lowercase().contains(q) }
-    }
-
-    val matchingPlaylists = remember(q, selectedCategoryIndex, playlists) {
-        if (q.isEmpty() || (selectedCategoryIndex != 0 && selectedCategoryIndex != 4)) emptyList()
-        else playlists.filter { it.name.lowercase().contains(q) || it.description.lowercase().contains(q) }
-    }
-
-    val matchingFolders = remember(q, selectedCategoryIndex, folders) {
-        if (q.isEmpty() || (selectedCategoryIndex != 0 && selectedCategoryIndex != 5)) emptyList()
-        else folders.filter { it.name.lowercase().contains(q) || it.path.lowercase().contains(q) }
-    }
-
-    val hasAnyResults = matchingSongs.isNotEmpty() ||
-        matchingAlbums.isNotEmpty() ||
-        matchingArtists.isNotEmpty() ||
-        matchingPlaylists.isNotEmpty() ||
-        matchingFolders.isNotEmpty()
+    val q = searchQuery.trim()
+    val matchingSongs = searchResults.songs
+    val matchingAlbums = searchResults.albums
+    val matchingArtists = searchResults.artists
+    val matchingPlaylists = searchResults.playlists
+    val matchingFolders = searchResults.folders
+    val hasAnyResults = searchResults.hasAnyResults
 
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
             .statusBarsPadding()
             .testTag("search_screen"),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 180.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 180.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // ── Yellow "Search" Pill Badge matching Reference #5 ───────────────────
+        // ── KOMI Red "SEARCH" Header Badge ─────────────────────────────────────
         item {
             NeoBrutalPillBadge(
-                text = "Search",
-                backgroundColor = neo.yellow,
-                textColor = neo.onYellow,
-                fontSize = 20,
-                horizontalPadding = 20.dp,
-                verticalPadding = 10.dp,
+                text = "SEARCH",
+                backgroundColor = neo.buttonBg,
+                textColor = neo.onButtonBg,
+                fontSize = 19,
+                cornerRadius = 4.dp,
+                horizontalPadding = 16.dp,
+                verticalPadding = 8.dp,
                 modifier = Modifier.testTag("search_title_badge")
             )
         }
 
-        // ── Search Bar + Right Yellow Search Square Button (Reference #5) ──────
+        // ── Sharp Rectangular Search Bar + Right Red Search Button ─────────────
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -161,17 +126,17 @@ fun SearchScreen(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .height(52.dp)
+                        .height(50.dp)
                         .neoBrutalSurface(
                             backgroundColor = neo.card,
                             borderColor = neo.border,
                             shadowColor = neo.shadow,
-                            cornerRadius = 16.dp,
+                            cornerRadius = 5.dp,
                             borderWidth = 2.dp,
-                            shadowOffsetX = 3.dp,
-                            shadowOffsetY = 4.dp
+                            shadowOffsetX = 2.5.dp,
+                            shadowOffsetY = 3.5.dp
                         )
-                        .padding(horizontal = 16.dp),
+                        .padding(horizontal = 14.dp),
                     contentAlignment = Alignment.CenterStart
                 ) {
                     Row(
@@ -181,9 +146,11 @@ fun SearchScreen(
                         Box(modifier = Modifier.weight(1f)) {
                             if (searchQuery.isEmpty()) {
                                 Text(
-                                    text = "Search local music...",
-                                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                                    color = neo.textSecondary
+                                    text = "Search local music, artists, albums, lyrics...",
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                    color = neo.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                             BasicTextField(
@@ -194,7 +161,7 @@ fun SearchScreen(
                                     fontWeight = FontWeight.Bold,
                                     color = neo.textPrimary
                                 ),
-                                cursorBrush = SolidColor(neo.pink),
+                                cursorBrush = SolidColor(neo.buttonBg),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("search_input_field")
@@ -208,7 +175,7 @@ fun SearchScreen(
                                 Icon(
                                     imageVector = Icons.Default.Clear,
                                     contentDescription = "Clear Search",
-                                    tint = neo.textPrimary,
+                                    tint = neo.iconPrimary,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -218,36 +185,36 @@ fun SearchScreen(
 
                 NeoBrutalIconButton(
                     onClick = { keyboard?.hide() },
-                    backgroundColor = neo.yellow,
-                    size = 52.dp,
-                    cornerRadius = 16.dp,
+                    backgroundColor = neo.buttonBg,
+                    size = 50.dp,
+                    cornerRadius = 5.dp,
                     modifier = Modifier.testTag("search_submit_btn")
                 ) {
                     Icon(
                         imageVector = Icons.Default.Search,
                         contentDescription = "Search",
-                        tint = neo.onYellow,
-                        modifier = Modifier.size(24.dp)
+                        tint = neo.onButtonBg,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
             }
         }
 
-        // ── Category Filter Chips (All in Pink, others White) ──────────────────
+        // ── Category Filter Chips ──────────────────────────────────────────────
         item {
             LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(vertical = 2.dp)
             ) {
-                items(categories.size) { index ->
+                items(categories.size, key = { it }) { index ->
                     val label = categories[index]
                     val isSelected = selectedCategoryIndex == index
                     NeoBrutalFilterChip(
                         label = label,
                         isSelected = isSelected,
-                        selectedBackgroundColor = neo.pink,
-                        selectedTextColor = neo.onPink,
-                        onClick = { selectedCategoryIndex = index },
+                        selectedBackgroundColor = neo.buttonBg,
+                        selectedTextColor = neo.onButtonBg,
+                        onClick = { viewModel.updateSearchCategory(index) },
                         modifier = Modifier.testTag("search_chip_${label.lowercase()}")
                     )
                 }
@@ -260,8 +227,8 @@ fun SearchScreen(
                 NeoBrutalCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 8.dp),
-                    cornerRadius = 20.dp
+                        .padding(top = 6.dp),
+                    cornerRadius = 5.dp
                 ) {
                     Column(
                         modifier = Modifier
@@ -303,7 +270,7 @@ fun SearchScreen(
             }
         } else if (!hasAnyResults) {
             item {
-                NeoBrutalCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 18.dp) {
+                NeoBrutalCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 5.dp) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -333,10 +300,10 @@ fun SearchScreen(
                         text = if (selectedCategoryIndex == 6) "Lyrics Matches" else "Songs",
                         backgroundColor = neo.yellow,
                         textColor = neo.onYellow,
-                        fontSize = 15,
-                        cornerRadius = 12.dp,
-                        horizontalPadding = 16.dp,
-                        verticalPadding = 8.dp
+                        fontSize = 14,
+                        cornerRadius = 4.dp,
+                        horizontalPadding = 14.dp,
+                        verticalPadding = 7.dp
                     )
                 }
                 items(matchingSongs, key = { "song_${it.id}" }) { track ->
@@ -373,16 +340,16 @@ fun SearchScreen(
                         text = "Albums",
                         backgroundColor = neo.yellow,
                         textColor = neo.onYellow,
-                        fontSize = 15,
-                        cornerRadius = 12.dp,
-                        horizontalPadding = 16.dp,
-                        verticalPadding = 8.dp
+                        fontSize = 14,
+                        cornerRadius = 4.dp,
+                        horizontalPadding = 14.dp,
+                        verticalPadding = 7.dp
                     )
                 }
                 items(matchingAlbums, key = { "album_${it.title}_${it.artist}" }) { album ->
                     NeoBrutalCard(
                         modifier = Modifier.fillMaxWidth(),
-                        cornerRadius = 18.dp,
+                        cornerRadius = 5.dp,
                         onClick = {
                             val tracks = allTracks.filter { it.album == album.title }
                             if (tracks.isNotEmpty()) viewModel.playTrackList(tracks)
@@ -397,14 +364,14 @@ fun SearchScreen(
                             Box(
                                 modifier = Modifier
                                     .size(50.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .border(1.8.dp, neo.border, RoundedCornerShape(10.dp)),
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .border(1.8.dp, neo.border, RoundedCornerShape(4.dp)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 SoniqArtworkImage(
                                     model = album.coverUrl,
                                     contentDescription = album.title,
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = RoundedCornerShape(4.dp),
                                     modifier = Modifier.fillMaxSize()
                                 )
                             }
@@ -424,7 +391,7 @@ fun SearchScreen(
                                     maxLines = 1
                                 )
                             }
-                            Icon(Icons.Default.Album, contentDescription = null, tint = neo.pink)
+                            Icon(Icons.Default.Album, contentDescription = null, tint = neo.buttonBg)
                         }
                     }
                 }
@@ -437,16 +404,16 @@ fun SearchScreen(
                         text = "Artists",
                         backgroundColor = neo.yellow,
                         textColor = neo.onYellow,
-                        fontSize = 15,
-                        cornerRadius = 12.dp,
-                        horizontalPadding = 16.dp,
-                        verticalPadding = 8.dp
+                        fontSize = 14,
+                        cornerRadius = 4.dp,
+                        horizontalPadding = 14.dp,
+                        verticalPadding = 7.dp
                     )
                 }
                 items(matchingArtists, key = { "artist_${it.name}" }) { artist ->
                     NeoBrutalCard(
                         modifier = Modifier.fillMaxWidth(),
-                        cornerRadius = 18.dp,
+                        cornerRadius = 5.dp,
                         onClick = {
                             val tracks = allTracks.filter { it.artist == artist.name }
                             if (tracks.isNotEmpty()) viewModel.playTrackList(tracks)
@@ -461,9 +428,9 @@ fun SearchScreen(
                             Box(
                                 modifier = Modifier
                                     .size(48.dp)
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .clip(RoundedCornerShape(4.dp))
                                     .background(neo.cyan)
-                                    .border(1.8.dp, neo.border, RoundedCornerShape(12.dp)),
+                                    .border(1.8.dp, neo.border, RoundedCornerShape(4.dp)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(Icons.Default.Person, contentDescription = null, tint = neo.onCyan)
@@ -493,16 +460,16 @@ fun SearchScreen(
                         text = "Playlists",
                         backgroundColor = neo.yellow,
                         textColor = neo.onYellow,
-                        fontSize = 15,
-                        cornerRadius = 12.dp,
-                        horizontalPadding = 16.dp,
-                        verticalPadding = 8.dp
+                        fontSize = 14,
+                        cornerRadius = 4.dp,
+                        horizontalPadding = 14.dp,
+                        verticalPadding = 7.dp
                     )
                 }
                 items(matchingPlaylists, key = { "pl_${it.id}" }) { pl ->
                     NeoBrutalCard(
                         modifier = Modifier.fillMaxWidth(),
-                        cornerRadius = 18.dp,
+                        cornerRadius = 5.dp,
                         onClick = { viewModel.selectPlaylist(pl) }
                     ) {
                         Row(
@@ -514,9 +481,9 @@ fun SearchScreen(
                             Box(
                                 modifier = Modifier
                                     .size(48.dp)
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .clip(RoundedCornerShape(4.dp))
                                     .background(neo.yellow)
-                                    .border(1.8.dp, neo.border, RoundedCornerShape(12.dp)),
+                                    .border(1.8.dp, neo.border, RoundedCornerShape(4.dp)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(Icons.AutoMirrored.Filled.PlaylistPlay, contentDescription = null, tint = neo.onYellow)
@@ -546,16 +513,16 @@ fun SearchScreen(
                         text = "Folders",
                         backgroundColor = neo.yellow,
                         textColor = neo.onYellow,
-                        fontSize = 15,
-                        cornerRadius = 12.dp,
-                        horizontalPadding = 16.dp,
-                        verticalPadding = 8.dp
+                        fontSize = 14,
+                        cornerRadius = 4.dp,
+                        horizontalPadding = 14.dp,
+                        verticalPadding = 7.dp
                     )
                 }
                 items(matchingFolders, key = { "folder_${it.path}" }) { folder ->
                     NeoBrutalCard(
                         modifier = Modifier.fillMaxWidth(),
-                        cornerRadius = 18.dp,
+                        cornerRadius = 5.dp,
                         onClick = {
                             val tracks = allTracks.filter { it.folderPath == folder.path }
                             if (tracks.isNotEmpty()) viewModel.playTrackList(tracks)
@@ -570,9 +537,9 @@ fun SearchScreen(
                             Box(
                                 modifier = Modifier
                                     .size(48.dp)
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .clip(RoundedCornerShape(4.dp))
                                     .background(neo.yellow)
-                                    .border(1.8.dp, neo.border, RoundedCornerShape(12.dp)),
+                                    .border(1.8.dp, neo.border, RoundedCornerShape(4.dp)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(Icons.Default.Folder, contentDescription = null, tint = neo.onYellow)

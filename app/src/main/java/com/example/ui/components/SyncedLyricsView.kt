@@ -139,7 +139,7 @@ fun SyncedLyricsView(
         ) {
             NeoBrutalCard(
                 modifier = Modifier.fillMaxWidth(),
-                cornerRadius = 20.dp
+                cornerRadius = 5.dp
             ) {
                 Column(
                     modifier = Modifier
@@ -150,9 +150,9 @@ fun SyncedLyricsView(
                     Box(
                         modifier = Modifier
                             .size(56.dp)
-                            .clip(RoundedCornerShape(14.dp))
+                            .clip(RoundedCornerShape(5.dp))
                             .background(neo.yellow)
-                            .border(2.dp, neo.border, RoundedCornerShape(14.dp)),
+                            .border(2.dp, neo.border, RoundedCornerShape(5.dp)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -179,10 +179,11 @@ fun SyncedLyricsView(
                     if (onImportLyrics != null) {
                         Spacer(modifier = Modifier.height(16.dp))
                         NeoBrutalPillBadge(
-                            text = "Paste / Add Lyrics",
-                            backgroundColor = neo.pink,
-                            textColor = neo.onPink,
-                            fontSize = 14,
+                            text = "PASTE / ADD LYRICS",
+                            backgroundColor = neo.buttonBg,
+                            textColor = neo.onButtonBg,
+                            fontSize = 13,
+                            cornerRadius = 4.dp,
                             onClick = { showImportDialog = true },
                             modifier = Modifier.testTag("lyrics_import_btn")
                         )
@@ -262,9 +263,9 @@ fun SyncedLyricsView(
                     if (localOffsetMs != 0L) {
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(RoundedCornerShape(4.dp))
                                 .background(neo.yellow)
-                                .border(1.5.dp, neo.border, RoundedCornerShape(8.dp))
+                                .border(1.5.dp, neo.border, RoundedCornerShape(4.dp))
                                 .padding(horizontal = 8.dp, vertical = 2.dp)
                         ) {
                             Text(
@@ -384,7 +385,7 @@ fun SyncedLyricsView(
                         }
                     },
                     singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(5.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = neo.textPrimary,
                         unfocusedTextColor = neo.textPrimary,
@@ -399,32 +400,40 @@ fun SyncedLyricsView(
             }
         }
 
-        // Scrollable Lyrics List matching Reference #3:
-        // Clean centered lines, crisp ink for inactive, enlarged bold Pink for active singing line.
+        // Scrollable Lyrics List: Apple Music smooth zoom/glow on active line + muted blue unfocused lyrics
+        val mutedBluePast = if (neo.isDark) Color(0xFF6B94BF) else Color(0xFF456D96)
+        val mutedBlueUpcoming = if (neo.isDark) Color(0xFF88B4E3) else Color(0xFF345E8C)
+
         LazyColumn(
             state = listState,
-            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 20.dp),
+            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 22.dp),
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
                 .testTag("synced_lyrics_list")
         ) {
-            itemsIndexed(lyrics) { index, line ->
+            itemsIndexed(
+                items = lyrics,
+                key = { index, line -> "${trackId}_${index}_${line.timestampMs}" }
+            ) { index, line ->
                 val isActive = index == activeIndex
                 val isPast = index < activeIndex
                 val isMatchingSearch = searchQuery.isNotBlank() && index in filteredIndices
 
                 val scale by animateFloatAsState(
-                    targetValue = if (isActive) 1.04f else 1.0f,
-                    animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+                    targetValue = if (isActive) 1.07f else 1.0f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMediumLow
+                    ),
                     label = "lyric_scale"
                 )
 
                 val textColor by animateColorAsState(
                     targetValue = when {
                         isActive -> highlightColor
-                        isPast -> neo.textPrimary.copy(alpha = 0.78f)
-                        else -> neo.textPrimary.copy(alpha = 0.92f)
+                        isPast -> mutedBluePast
+                        else -> mutedBlueUpcoming
                     },
                     label = "lyric_color"
                 )
@@ -438,12 +447,12 @@ fun SyncedLyricsView(
                         .fillMaxWidth()
                         .padding(vertical = (lyricsSettings.lineSpacingFactor * 5.5f).dp)
                         .scale(scale)
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(5.dp))
                         .then(
                             if (isMatchingSearch) {
                                 Modifier
-                                    .background(neo.yellow.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
-                                    .border(1.5.dp, neo.border, RoundedCornerShape(12.dp))
+                                    .background(neo.yellow.copy(alpha = 0.45f), RoundedCornerShape(5.dp))
+                                    .border(1.5.dp, neo.border, RoundedCornerShape(5.dp))
                             } else Modifier
                         )
                         .clickable(
@@ -476,12 +485,12 @@ fun SyncedLyricsView(
                                 val isWordPast = effectivePositionMs > wordEnd
                                 val wordColor = when {
                                     isWordActive || isWordPast -> highlightColor
-                                    else -> neo.textPrimary.copy(alpha = 0.45f)
+                                    else -> mutedBlueUpcoming.copy(alpha = 0.65f)
                                 }
                                 Text(
                                     text = "${word.word} ",
                                     style = MaterialTheme.typography.titleLarge.copy(
-                                        fontSize = (lyricsSettings.fontSizeSp * 1.05f).sp,
+                                        fontSize = (lyricsSettings.fontSizeSp * 1.06f).sp,
                                         fontWeight = FontWeight.ExtraBold,
                                         letterSpacing = lyricsSettings.letterSpacingSp.sp,
                                         lineHeight = (lyricsSettings.fontSizeSp * 1.32f).sp
@@ -494,7 +503,7 @@ fun SyncedLyricsView(
                         Text(
                             text = line.text,
                             style = MaterialTheme.typography.titleLarge.copy(
-                                fontSize = if (isActive) (lyricsSettings.fontSizeSp * 1.08f).sp else (lyricsSettings.fontSizeSp * 0.82f).sp,
+                                fontSize = if (isActive) (lyricsSettings.fontSizeSp * 1.10f).sp else (lyricsSettings.fontSizeSp * 0.84f).sp,
                                 fontWeight = if (isActive) FontWeight.ExtraBold else composeFontWeight,
                                 letterSpacing = lyricsSettings.letterSpacingSp.sp,
                                 lineHeight = if (isActive) (lyricsSettings.fontSizeSp * 1.34f).sp else (lyricsSettings.fontSizeSp * 1.2f).sp
@@ -514,7 +523,7 @@ fun SyncedLyricsView(
                                 fontWeight = FontWeight.SemiBold,
                                 lineHeight = (lyricsSettings.fontSizeSp * 0.92f).sp
                             ),
-                            color = neo.textSecondary,
+                            color = mutedBluePast,
                             textAlign = composeTextAlign,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -572,7 +581,7 @@ fun SyncedLyricsView(
                 NeoBrutalCard(
                     modifier = Modifier.fillMaxWidth(),
                     backgroundColor = neo.yellow.copy(alpha = 0.25f),
-                    cornerRadius = 16.dp
+                    cornerRadius = 5.dp
                 ) {
                     Column(
                         modifier = Modifier
@@ -643,10 +652,11 @@ fun SyncedLyricsView(
                 Spacer(modifier = Modifier.height(20.dp))
 
                 NeoBrutalPillBadge(
-                    text = "Apply & Save Offset",
-                    backgroundColor = neo.yellow,
-                    textColor = neo.onYellow,
-                    fontSize = 15,
+                    text = "APPLY & SAVE OFFSET",
+                    backgroundColor = neo.buttonBg,
+                    textColor = neo.onButtonBg,
+                    fontSize = 14,
+                    cornerRadius = 4.dp,
                     onClick = {
                         onSaveOffset?.invoke(localOffsetMs)
                         showOffsetSheet = false
@@ -689,7 +699,7 @@ fun SyncedLyricsView(
                 NeoBrutalCard(
                     modifier = Modifier.fillMaxWidth(),
                     backgroundColor = neo.background,
-                    cornerRadius = 16.dp
+                    cornerRadius = 5.dp
                 ) {
                     Column(
                         modifier = Modifier
@@ -714,7 +724,7 @@ fun SyncedLyricsView(
                                 fontSize = (lyricsSettings.fontSizeSp * 0.78f).sp,
                                 fontWeight = composeFontWeight
                             ),
-                            color = neo.textPrimary.copy(alpha = 0.85f),
+                            color = if (neo.isDark) Color(0xFF88B4E3) else Color(0xFF345E8C),
                             modifier = Modifier.blur(lyricsSettings.inactiveBlurDp.dp)
                         )
                     }
@@ -734,6 +744,7 @@ fun SyncedLyricsView(
                             selected = isSelected,
                             onClick = { onUpdateLyricsSettings?.invoke { it.copy(fontWeight = weight) } },
                             label = { Text(weight.displayName, fontWeight = FontWeight.Bold) },
+                            shape = RoundedCornerShape(4.dp),
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = highlightColor,
                                 selectedLabelColor = Color.White,
@@ -758,12 +769,12 @@ fun SyncedLyricsView(
                         Box(
                             modifier = Modifier
                                 .size(38.dp)
-                                .clip(CircleShape)
+                                .clip(RoundedCornerShape(4.dp))
                                 .background(optColor)
                                 .border(
                                     width = if (isSelected) 3.dp else 1.5.dp,
                                     color = neo.border,
-                                    shape = CircleShape
+                                    shape = RoundedCornerShape(4.dp)
                                 )
                                 .clickable {
                                     onUpdateLyricsSettings?.invoke { it.copy(highlightColor = colorOption) }
@@ -821,7 +832,7 @@ fun SyncedLyricsView(
                                 .weight(1f)
                                 .height(42.dp),
                             backgroundColor = if (isSelected) highlightColor else neo.background,
-                            cornerRadius = 12.dp,
+                            cornerRadius = 4.dp,
                             shadowOffsetX = 2.dp,
                             shadowOffsetY = 3.dp,
                             onClick = { onUpdateLyricsSettings?.invoke { it.copy(alignment = align) } }

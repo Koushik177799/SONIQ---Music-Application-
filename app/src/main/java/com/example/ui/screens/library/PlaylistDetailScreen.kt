@@ -177,10 +177,10 @@ fun PlaylistDetailScreen(
         // Playlist Header Card
         NeoBrutalCard(
             modifier = Modifier.fillMaxWidth(),
-            cornerRadius = 20.dp
+            cornerRadius = 5.dp
         ) {
             Row(
-                modifier = Modifier.padding(16.dp),
+                modifier = Modifier.padding(14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 val cover = playlist.coverUrl.ifBlank {
@@ -188,14 +188,14 @@ fun PlaylistDetailScreen(
                 }
                 Box(
                     modifier = Modifier
-                        .size(84.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .border(2.dp, neo.border, RoundedCornerShape(16.dp))
+                        .size(80.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .border(2.dp, neo.border, RoundedCornerShape(4.dp))
                 ) {
                     SoniqArtworkImage(
                         model = cover,
                         contentDescription = playlist.name,
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(4.dp),
                         modifier = Modifier.fillMaxSize(),
                         iconSize = 34.dp
                     )
@@ -228,7 +228,7 @@ fun PlaylistDetailScreen(
                         backgroundColor = neo.yellow,
                         textColor = neo.onYellow,
                         fontSize = 11,
-                        cornerRadius = 8.dp,
+                        cornerRadius = 4.dp,
                         horizontalPadding = 10.dp,
                         verticalPadding = 4.dp
                     )
@@ -236,7 +236,7 @@ fun PlaylistDetailScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
         // Play, Shuffle & Add Songs Row
         Row(
@@ -247,8 +247,8 @@ fun PlaylistDetailScreen(
                 modifier = Modifier
                     .weight(1f)
                     .testTag("playlist_play_all_btn"),
-                backgroundColor = neo.cyan,
-                cornerRadius = 14.dp,
+                backgroundColor = neo.buttonBg,
+                cornerRadius = 5.dp,
                 onClick = {
                     if (playlistTracks.isNotEmpty()) {
                         viewModel.playTrackList(playlistTracks, 0)
@@ -261,9 +261,9 @@ fun PlaylistDetailScreen(
                         .padding(vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Default.PlayArrow, contentDescription = null, tint = neo.onCyan, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Default.PlayArrow, contentDescription = null, tint = neo.onButtonBg, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Play", fontWeight = FontWeight.ExtraBold, color = neo.onCyan, fontSize = 14.sp)
+                    Text("PLAY", fontWeight = FontWeight.ExtraBold, color = neo.onButtonBg, fontSize = 14.sp)
                 }
             }
 
@@ -272,7 +272,7 @@ fun PlaylistDetailScreen(
                     .weight(1f)
                     .testTag("playlist_shuffle_btn"),
                 backgroundColor = neo.yellow,
-                cornerRadius = 14.dp,
+                cornerRadius = 5.dp,
                 onClick = {
                     if (playlistTracks.isNotEmpty()) {
                         if (!playbackState.isShuffle) viewModel.toggleShuffle()
@@ -289,7 +289,7 @@ fun PlaylistDetailScreen(
                 ) {
                     Icon(Icons.Default.Shuffle, contentDescription = null, tint = neo.onYellow, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Shuffle", fontWeight = FontWeight.ExtraBold, color = neo.onYellow, fontSize = 14.sp)
+                    Text("SHUFFLE", fontWeight = FontWeight.ExtraBold, color = neo.onYellow, fontSize = 14.sp)
                 }
             }
 
@@ -299,7 +299,7 @@ fun PlaylistDetailScreen(
                         .weight(1f)
                         .testTag("playlist_add_songs_btn"),
                     backgroundColor = neo.card,
-                    cornerRadius = 14.dp,
+                    cornerRadius = 5.dp,
                     onClick = { showAddSongsDialog = true }
                 ) {
                     Row(
@@ -308,9 +308,9 @@ fun PlaylistDetailScreen(
                             .padding(vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Default.Add, contentDescription = null, tint = neo.textPrimary, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.Add, contentDescription = null, tint = neo.iconPrimary, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Add", fontWeight = FontWeight.ExtraBold, color = neo.textPrimary, fontSize = 14.sp)
+                        Text("ADD", fontWeight = FontWeight.ExtraBold, color = neo.textPrimary, fontSize = 14.sp)
                     }
                 }
             }
@@ -325,7 +325,7 @@ fun PlaylistDetailScreen(
                     .weight(1f),
                 contentAlignment = Alignment.Center
             ) {
-                NeoBrutalCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 18.dp) {
+                NeoBrutalCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 5.dp) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()

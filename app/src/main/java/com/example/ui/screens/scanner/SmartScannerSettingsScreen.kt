@@ -146,6 +146,7 @@ fun SmartScannerSettingsScreen(
                 NeoBrutalIconButton(
                     onClick = onBack,
                     size = 48.dp,
+                    cornerRadius = 5.dp,
                     modifier = Modifier.testTag("smart_scanner_back_btn")
                 ) {
                     Icon(
@@ -175,7 +176,7 @@ fun SmartScannerSettingsScreen(
                 onClick = { viewModel.rescanDeviceStorage() },
                 enabled = !isScanning,
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(5.dp),
                 modifier = Modifier.testTag("smart_scanner_scan_now_btn")
             ) {
                 Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -186,7 +187,7 @@ fun SmartScannerSettingsScreen(
 
         statusMessage?.let { msg ->
             Spacer(modifier = Modifier.height(10.dp))
-            LiquidGlassCard(shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+            LiquidGlassCard(shape = RoundedCornerShape(5.dp), modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -209,7 +210,7 @@ fun SmartScannerSettingsScreen(
         AnimatedVisibility(visible = scanProgress.isScanning || isScanning) {
             Column {
                 Spacer(modifier = Modifier.height(12.dp))
-                LiquidGlassCard(shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+                LiquidGlassCard(shape = RoundedCornerShape(5.dp), modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -277,7 +278,7 @@ fun SmartScannerSettingsScreen(
 
         // 2. AUTOMATIC AUDIO FILTERING RULES
         ScannerSectionTitle(title = "Audio Classification Rules", icon = Icons.Default.AutoAwesome)
-        LiquidGlassCard(shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
+        LiquidGlassCard(shape = RoundedCornerShape(5.dp), modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp)) {
                 ScannerSwitchRow(
                     title = "Enable Smart Music Scanner",
@@ -395,7 +396,7 @@ fun SmartScannerSettingsScreen(
 
         // 3. DURATION FILTERS (DEFAULT 20 SECONDS)
         ScannerSectionTitle(title = "Duration Thresholds", icon = Icons.Default.Timer)
-        LiquidGlassCard(shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
+        LiquidGlassCard(shape = RoundedCornerShape(5.dp), modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -542,7 +543,7 @@ fun SmartScannerSettingsScreen(
 
         // 4. FOLDER INCLUSION & EXCLUSION MANAGEMENT
         ScannerSectionTitle(title = "Music Folder Rules", icon = Icons.Default.FolderOpen)
-        LiquidGlassCard(shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
+        LiquidGlassCard(shape = RoundedCornerShape(5.dp), modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -579,7 +580,7 @@ fun SmartScannerSettingsScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(vertical = 4.dp)
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(RoundedCornerShape(4.dp))
                                 .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -658,7 +659,7 @@ fun SmartScannerSettingsScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(vertical = 4.dp)
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(RoundedCornerShape(4.dp))
                                 .background(Color(0xFFEF4444).copy(alpha = 0.10f))
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -842,7 +843,7 @@ private fun ScannerReportCard(
     onViewExcluded: () -> Unit,
     onViewDuplicates: () -> Unit
 ) {
-    LiquidGlassCard(shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
+    LiquidGlassCard(shape = RoundedCornerShape(5.dp), modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -984,9 +985,9 @@ private fun ReportStatTile(
 ) {
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(4.dp))
             .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
-            .border(0.8.dp, accent.copy(alpha = 0.25f), RoundedCornerShape(14.dp))
+            .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(4.dp))
             .padding(vertical = 10.dp, horizontal = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {

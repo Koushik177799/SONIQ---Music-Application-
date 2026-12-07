@@ -106,7 +106,7 @@ fun AnimatedLiquidAuroraBackground(
 @Composable
 fun LiquidGlassCard(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(18.dp),
+    shape: Shape = RoundedCornerShape(5.dp),
     opacity: Float? = null,
     accentTint: Color? = null,
     borderWidth: Dp = 2.dp,
@@ -117,12 +117,11 @@ fun LiquidGlassCard(
     val neo = MaterialTheme.neoBrutal
     val interactionSource = remember { MutableInteractionSource() }
     val cardBg = if (accentTint != null) {
-        accentTint.copy(alpha = 0.16f)
+        accentTint.copy(alpha = 0.14f)
     } else {
         neo.card
     }
     val effectiveCardBg = if (accentTint != null) {
-        // Blend cleanly onto solid card surface so there is no muddy transparency
         Color(
             red = cardBg.red * cardBg.alpha + neo.card.red * (1f - cardBg.alpha),
             green = cardBg.green * cardBg.alpha + neo.card.green * (1f - cardBg.alpha),
@@ -136,9 +135,9 @@ fun LiquidGlassCard(
     Box(
         modifier = modifier
             .drawBehind {
-                val ox = 3.dp.toPx()
-                val oy = 4.dp.toPx()
-                val cr = 18.dp.toPx()
+                val ox = 2.5.dp.toPx()
+                val oy = 3.5.dp.toPx()
+                val cr = 5.dp.toPx()
                 drawRoundRect(
                     color = neo.shadow,
                     topLeft = Offset(ox, oy),
@@ -167,12 +166,12 @@ fun LiquidGlassCard(
 }
 
 /**
- * Neo-Brutalist Pill Button (backwards-compatible with LiquidGlassPill callers).
+ * Retro-Industrial Rectangular Button (backwards-compatible with LiquidGlassPill callers).
  */
 @Composable
 fun LiquidGlassPill(
     modifier: Modifier = Modifier,
-    shape: Shape = CircleShape,
+    shape: Shape = RoundedCornerShape(4.dp),
     isSelected: Boolean = false,
     accentTint: Color? = null,
     onClick: () -> Unit,
@@ -180,15 +179,15 @@ fun LiquidGlassPill(
 ) {
     val neo = MaterialTheme.neoBrutal
     val interactionSource = remember { MutableInteractionSource() }
-    val bg = if (isSelected) (accentTint ?: neo.pink) else neo.card
+    val bg = if (isSelected) (accentTint ?: neo.buttonBg) else neo.card
     val fg = if (isSelected) com.example.ui.theme.SoniqThemeEngine.accessibleForegroundOn(bg) else neo.textPrimary
 
     Box(
         modifier = modifier
             .drawBehind {
-                val ox = 2.5.dp.toPx()
-                val oy = 3.5.dp.toPx()
-                val cr = (size.height / 2f)
+                val ox = 2.dp.toPx()
+                val oy = 3.dp.toPx()
+                val cr = 4.dp.toPx()
                 drawRoundRect(
                     color = neo.shadow,
                     topLeft = Offset(ox, oy),

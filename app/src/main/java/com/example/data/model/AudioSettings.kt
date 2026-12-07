@@ -1,6 +1,7 @@
 package com.example.data.model
 
 import com.example.ui.theme.AccentColorTheme
+import com.example.ui.theme.AppTypographyOption
 import com.example.ui.theme.BackgroundThemeMode
 import com.example.ui.theme.ThemePaletteOption
 
@@ -43,6 +44,7 @@ data class LyricsCustomizationSettings(
     val inactiveBlurDp: Float = 0f,
     val isWordByWordKaraokeEnabled: Boolean = false,
     val showTranslation: Boolean = false,
+    val autoDisplayLyrics: Boolean = false,
     val selectedLanguage: String = "Original"
 )
 
@@ -177,11 +179,14 @@ enum class HomeSortOption(val displayName: String) {
 
 data class PlayerSettings(
     val uiInterfaceStyle: UiInterfaceStyle = UiInterfaceStyle.IOS_26,
-    val themePalette: ThemePaletteOption = ThemePaletteOption.CLASSIC_80S_VOX,
+    val themePalette: ThemePaletteOption = ThemePaletteOption.KOMI_INDUSTRIAL,
     val bgTheme: BackgroundThemeMode = BackgroundThemeMode.LIGHT,
-    val accentTheme: AccentColorTheme = AccentColorTheme.PINK,
-    val customAccentHex: String = "#F00078",
-    val customBgHex: String = "#F7F7F7",
+    val accentTheme: AccentColorTheme = AccentColorTheme.KOMI_RED,
+    val typographyOption: AppTypographyOption = AppTypographyOption.INDUSTRIAL_CONDENSED,
+    val customAccentHex: String = "#E12626",
+    val customBgHex: String = "#F5EFE2",
+    val customButtonHex: String = "",
+    val customIconHex: String = "",
     val appIcon: CustomAppIcon = CustomAppIcon.ORIGINAL_SONIQ,
     val crossfadeSeconds: Int = 3,
     val isGaplessEnabled: Boolean = true,
@@ -212,6 +217,7 @@ data class PlayerSettings(
     val isBlurredBackgroundEnabled: Boolean = true,
     val smartScannerSettings: SmartScannerSettings = SmartScannerSettings(),
     val homeSortOption: HomeSortOption = HomeSortOption.RECENTLY_ADDED,
+    val homeSortAscending: Boolean = false,
     val customSongOrderIds: List<String> = emptyList()
 )
 

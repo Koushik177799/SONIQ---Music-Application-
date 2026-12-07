@@ -80,4 +80,47 @@ class ThemeContrastAndDarkModeTest {
             resolved.pink.luminance() < 0.2f
         )
     }
+
+    @Test
+    fun testSystemAutoThemeFollowsDeviceDarkAndLightModes() {
+        val config = CustomThemeConfig(
+            themePalette = ThemePaletteOption.KOMI_INDUSTRIAL,
+            backgroundMode = BackgroundThemeMode.SYSTEM_AUTO,
+            accent = AccentColorTheme.KOMI_RED
+        )
+
+        val lightResolved = SoniqThemeEngine.resolveNeoBrutalColors(config, systemIsDark = false)
+        assertFalse(lightResolved.isDark)
+        assertEquals(Color(0xFFF5EFE2), lightResolved.background)
+        assertEquals(Color(0xFF111111), lightResolved.textPrimary)
+        assertEquals(Color(0xFFE12626), lightResolved.buttonBg)
+
+        val darkResolved = SoniqThemeEngine.resolveNeoBrutalColors(config, systemIsDark = true)
+        assertTrue(darkResolved.isDark)
+        assertTrue(darkResolved.background.luminance() < 0.1f)
+        assertEquals(Color(0xFFFFFFFF), darkResolved.textPrimary)
+    }
+
+    @Test
+    fun testCustomButtonAndIconHexColorsOverrideDefaultsAndAdaptForSurface() {
+        val config = CustomThemeConfig(
+            themePalette = ThemePaletteOption.KOMI_INDUSTRIAL,
+            backgroundMode = BackgroundThemeMode.LIGHT,
+            customButtonHex = "#2B6E7D",
+            customIconHex = "#1A1A1A"
+        )
+        val light = SoniqThemeEngine.resolveNeoBrutalColors(config, systemIsDark = false)
+        assertEquals(Color(0xFF2B6E7D), light.buttonBg)
+        assertEquals(Color(0xFF1A1A1A), light.iconPrimary)
+
+        val dark = SoniqThemeEngine.resolveNeoBrutalColors(
+            config.copy(backgroundMode = BackgroundThemeMode.DARK),
+            systemIsDark = true
+        )
+        assertTrue(dark.isDark)
+        assertTrue(
+            "Dark icon override must lighten on dark background to preserve visibility",
+            dark.iconPrimary.luminance() > 0.5f
+        )
+    }
 }

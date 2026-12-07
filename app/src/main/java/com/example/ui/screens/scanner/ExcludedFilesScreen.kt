@@ -112,6 +112,7 @@ fun ExcludedFilesScreen(
             NeoBrutalIconButton(
                 onClick = onBack,
                 size = 48.dp,
+                cornerRadius = 5.dp,
                 modifier = Modifier.testTag("excluded_back_btn")
             ) {
                 Icon(
@@ -170,7 +171,7 @@ fun ExcludedFilesScreen(
         statusMessage?.let { msg ->
             Spacer(modifier = Modifier.height(6.dp))
             LiquidGlassCard(
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(5.dp),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp)
             ) {
                 Row(
@@ -286,7 +287,7 @@ private fun ExcludedFileCard(
     val secs = (item.durationMs / 1000L) % 60L
     val durStr = String.format(Locale.getDefault(), "%d:%02d", mins, secs)
 
-    LiquidGlassCard(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+    LiquidGlassCard(shape = RoundedCornerShape(5.dp), modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -297,7 +298,7 @@ private fun ExcludedFileCard(
                     Box(
                         modifier = Modifier
                             .size(40.dp)
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(4.dp))
                             .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
                         contentAlignment = Alignment.Center
                     ) {
@@ -333,7 +334,7 @@ private fun ExcludedFileCard(
                     backgroundColor = neo.yellow,
                     textColor = neo.onYellow,
                     fontSize = 11,
-                    cornerRadius = 8.dp,
+                    cornerRadius = 4.dp,
                     horizontalPadding = 8.dp,
                     verticalPadding = 3.dp
                 )

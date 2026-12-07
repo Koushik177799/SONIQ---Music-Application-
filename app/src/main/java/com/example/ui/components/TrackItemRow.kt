@@ -84,7 +84,7 @@ fun TrackItemRow(
     val neo = MaterialTheme.neoBrutal
 
     val cardBg = if (isCurrentTrack) {
-        neo.yellow.copy(alpha = 0.28f).let { tint ->
+        neo.buttonBg.copy(alpha = 0.14f).let { tint ->
             Color(
                 red = tint.red * tint.alpha + neo.card.red * (1f - tint.alpha),
                 green = tint.green * tint.alpha + neo.card.green * (1f - tint.alpha),
@@ -101,53 +101,53 @@ fun TrackItemRow(
         backgroundColor = cardBg,
         borderColor = neo.border,
         shadowColor = neo.shadow,
-        cornerRadius = 18.dp,
+        cornerRadius = 5.dp,
         borderWidth = 2.dp,
-        shadowOffsetX = 3.dp,
-        shadowOffsetY = 4.dp,
+        shadowOffsetX = 2.5.dp,
+        shadowOffsetY = 3.dp,
         onClick = onClick
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Left: Square Album Artwork with black outline
+            // Left: Crisp Square Album Artwork with black outline
             Box(
                 modifier = Modifier
-                    .size(50.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .border(1.8.dp, neo.border, RoundedCornerShape(10.dp)),
+                    .size(46.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .border(1.8.dp, neo.border, RoundedCornerShape(3.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 SoniqArtworkImage(
                     model = track.coverUrl,
                     contentDescription = "Cover for ${track.title}",
-                    modifier = Modifier.size(50.dp),
-                    shape = RoundedCornerShape(10.dp),
-                    iconSize = 22.dp
+                    modifier = Modifier.size(46.dp),
+                    shape = RoundedCornerShape(3.dp),
+                    iconSize = 20.dp
                 )
                 if (isCurrentTrack && isPlaying) {
                     Box(
                         modifier = Modifier
-                            .size(50.dp)
-                            .background(Color.Black.copy(alpha = 0.45f)),
+                            .size(46.dp)
+                            .background(Color.Black.copy(alpha = 0.50f)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Default.GraphicEq,
                             contentDescription = "Playing",
-                            tint = neo.cyan,
-                            modifier = Modifier.size(22.dp)
+                            tint = neo.buttonBg,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.width(14.dp))
+            Spacer(modifier = Modifier.width(12.dp))
 
-            // Center: Bold Song Title + Secondary Artist
+            // Center: Bold Condensed Song Title + Secondary Artist
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -156,19 +156,19 @@ fun TrackItemRow(
             ) {
                 Text(
                     text = track.title,
-                    style = MaterialTheme.typography.bodyLarge.copy(
+                    style = MaterialTheme.typography.titleSmall.copy(
                         fontWeight = FontWeight.ExtraBold,
-                        fontSize = 15.sp
+                        fontSize = 14.5.sp
                     ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    color = if (isCurrentTrack) neo.pink else neo.textPrimary
+                    color = if (isCurrentTrack) neo.buttonBg else neo.textPrimary
                 )
-                Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height(1.5.dp))
                 Text(
-                    text = track.artist,
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontSize = 13.sp,
+                    text = "${track.artist} • ${track.album}",
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Medium
                     ),
                     maxLines = 1,
@@ -188,8 +188,8 @@ fun TrackItemRow(
                     Icon(
                         imageVector = Icons.Default.MoreVert,
                         contentDescription = "More Options",
-                        tint = neo.textPrimary,
-                        modifier = Modifier.size(22.dp)
+                        tint = neo.iconPrimary,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
 

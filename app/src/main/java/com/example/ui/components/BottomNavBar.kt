@@ -117,26 +117,26 @@ fun SoniqBottomNavBar(
         modifier = modifier
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .padding(horizontal = 12.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center
     ) {
         NeoBrutalCard(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(66.dp),
+                .height(60.dp),
             backgroundColor = neo.card,
             borderColor = neo.border,
             shadowColor = neo.shadow,
-            cornerRadius = 22.dp,
-            borderWidth = 2.2.dp,
-            shadowOffsetX = 3.dp,
-            shadowOffsetY = 4.dp
+            cornerRadius = 5.dp,
+            borderWidth = 2.dp,
+            shadowOffsetX = 2.5.dp,
+            shadowOffsetY = 3.5.dp
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(66.dp)
-                    .padding(horizontal = 10.dp),
+                    .height(60.dp)
+                    .padding(horizontal = 8.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -147,39 +147,39 @@ fun SoniqBottomNavBar(
                     if (isSelected) {
                         NeoBrutalCard(
                             modifier = Modifier
-                                .height(46.dp)
+                                .height(42.dp)
                                 .testTag(item.testTag),
-                            backgroundColor = neo.pink,
+                            backgroundColor = neo.buttonBg,
                             borderColor = neo.border,
                             shadowColor = neo.shadow,
-                            cornerRadius = 14.dp,
+                            cornerRadius = 4.dp,
                             borderWidth = 2.dp,
                             shadowOffsetX = 1.5.dp,
-                            shadowOffsetY = 2.5.dp,
+                            shadowOffsetY = 2.dp,
                             onClick = { onNavigate(item.destination) }
                         ) {
                             Row(
                                 modifier = Modifier
                                     .align(Alignment.Center)
-                                    .padding(horizontal = 14.dp),
+                                    .padding(horizontal = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.Center
                             ) {
                                 Icon(
                                     imageVector = item.icon,
                                     contentDescription = item.title,
-                                    tint = neo.onPink,
-                                    modifier = Modifier.size(20.dp)
+                                    tint = neo.onButtonBg,
+                                    modifier = Modifier.size(18.dp)
                                 )
-                                Spacer(modifier = Modifier.width(6.dp))
+                                Spacer(modifier = Modifier.width(5.dp))
                                 Text(
                                     text = item.activePillLabel,
                                     style = MaterialTheme.typography.labelMedium.copy(
                                         fontWeight = FontWeight.ExtraBold,
-                                        fontSize = 12.sp,
-                                        letterSpacing = 0.5.sp
+                                        fontSize = 11.5.sp,
+                                        letterSpacing = 0.6.sp
                                     ),
-                                    color = neo.onPink,
+                                    color = neo.onButtonBg,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -204,16 +204,17 @@ fun SoniqBottomNavBar(
                                 Icon(
                                     imageVector = item.icon,
                                     contentDescription = item.title,
-                                    tint = neo.textPrimary,
-                                    modifier = Modifier.size(22.dp)
+                                    tint = neo.iconPrimary,
+                                    modifier = Modifier.size(20.dp)
                                 )
                                 Text(
-                                    text = item.title,
+                                    text = item.title.uppercase(),
                                     style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 9.5.sp,
-                                        fontWeight = FontWeight.SemiBold
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 0.3.sp
                                     ),
-                                    color = neo.textPrimary,
+                                    color = neo.textSecondary,
                                     maxLines = 1
                                 )
                             }

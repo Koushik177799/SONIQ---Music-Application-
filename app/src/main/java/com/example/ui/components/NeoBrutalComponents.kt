@@ -75,10 +75,10 @@ fun Modifier.neoBrutalSurface(
     backgroundColor: Color,
     borderColor: Color,
     shadowColor: Color,
-    cornerRadius: Dp = 18.dp,
+    cornerRadius: Dp = 5.dp,
     borderWidth: Dp = 2.dp,
-    shadowOffsetX: Dp = 3.dp,
-    shadowOffsetY: Dp = 4.dp
+    shadowOffsetX: Dp = 2.5.dp,
+    shadowOffsetY: Dp = 3.5.dp
 ): Modifier = this
     .drawBehind {
         val ox = shadowOffsetX.toPx()
@@ -101,10 +101,10 @@ fun NeoBrutalCard(
     backgroundColor: Color = MaterialTheme.neoBrutal.card,
     borderColor: Color = MaterialTheme.neoBrutal.border,
     shadowColor: Color = MaterialTheme.neoBrutal.shadow,
-    cornerRadius: Dp = 18.dp,
+    cornerRadius: Dp = 5.dp,
     borderWidth: Dp = 2.dp,
-    shadowOffsetX: Dp = 3.dp,
-    shadowOffsetY: Dp = 4.dp,
+    shadowOffsetX: Dp = 2.5.dp,
+    shadowOffsetY: Dp = 3.5.dp,
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
@@ -143,10 +143,10 @@ fun NeoBrutalPillBadge(
     backgroundColor: Color,
     textColor: Color = MaterialTheme.neoBrutal.textPrimary,
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 14.dp,
-    fontSize: Int = 18,
-    horizontalPadding: Dp = 18.dp,
-    verticalPadding: Dp = 10.dp,
+    cornerRadius: Dp = 4.dp,
+    fontSize: Int = 16,
+    horizontalPadding: Dp = 14.dp,
+    verticalPadding: Dp = 7.dp,
     onClick: (() -> Unit)? = null
 ) {
     val neo = MaterialTheme.neoBrutal
@@ -156,17 +156,17 @@ fun NeoBrutalPillBadge(
         borderColor = neo.border,
         shadowColor = neo.shadow,
         cornerRadius = cornerRadius,
-        borderWidth = 2.2.dp,
-        shadowOffsetX = 3.dp,
-        shadowOffsetY = 4.dp,
+        borderWidth = 2.dp,
+        shadowOffsetX = 2.5.dp,
+        shadowOffsetY = 3.5.dp,
         onClick = onClick
     ) {
         Text(
-            text = text,
+            text = text.uppercase(),
             style = MaterialTheme.typography.titleMedium.copy(
                 fontWeight = FontWeight.ExtraBold,
                 fontSize = fontSize.sp,
-                letterSpacing = (-0.2).sp
+                letterSpacing = 0.6.sp
             ),
             color = textColor,
             maxLines = 1,
@@ -179,16 +179,16 @@ fun NeoBrutalPillBadge(
 }
 
 /**
- * Rounded-square Neo-Brutalist Icon Button (e.g. < back, v collapse, + add, download, search, ⋮ menu).
+ * Crisp rectangular Retro-Industrial Icon Button.
  */
 @Composable
 fun NeoBrutalIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     backgroundColor: Color = MaterialTheme.neoBrutal.card,
-    iconTint: Color = MaterialTheme.neoBrutal.textPrimary,
+    iconTint: Color = MaterialTheme.neoBrutal.iconPrimary,
     size: Dp = 48.dp,
-    cornerRadius: Dp = 14.dp,
+    cornerRadius: Dp = 4.dp,
     content: @Composable BoxScope.() -> Unit
 ) {
     val neo = MaterialTheme.neoBrutal
@@ -198,9 +198,9 @@ fun NeoBrutalIconButton(
         borderColor = neo.border,
         shadowColor = neo.shadow,
         cornerRadius = cornerRadius,
-        borderWidth = 2.2.dp,
-        shadowOffsetX = 3.dp,
-        shadowOffsetY = 3.5.dp,
+        borderWidth = 2.dp,
+        shadowOffsetX = 2.5.dp,
+        shadowOffsetY = 3.dp,
         onClick = onClick
     ) {
         Box(
@@ -212,7 +212,7 @@ fun NeoBrutalIconButton(
 }
 
 /**
- * Neo-Brutalist Category / Filter Chip (Home moods & Search filters).
+ * Retro-Industrial Category / Filter Tag.
  */
 @Composable
 fun NeoBrutalFilterChip(
@@ -225,27 +225,28 @@ fun NeoBrutalFilterChip(
 ) {
     val neo = MaterialTheme.neoBrutal
     NeoBrutalCard(
-        modifier = modifier.height(42.dp),
+        modifier = modifier.height(38.dp),
         backgroundColor = if (isSelected) selectedBackgroundColor else neo.card,
         borderColor = neo.border,
         shadowColor = neo.shadow,
-        cornerRadius = 12.dp,
+        cornerRadius = 4.dp,
         borderWidth = 2.dp,
-        shadowOffsetX = 2.5.dp,
-        shadowOffsetY = 3.5.dp,
+        shadowOffsetX = 2.dp,
+        shadowOffsetY = 3.dp,
         onClick = onClick
     ) {
         Text(
-            text = label,
+            text = label.uppercase(),
             style = MaterialTheme.typography.labelLarge.copy(
-                fontWeight = FontWeight.Bold,
-                fontSize = 14.sp
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 12.5.sp,
+                letterSpacing = 0.5.sp
             ),
             color = if (isSelected) selectedTextColor else neo.textPrimary,
             maxLines = 1,
             modifier = Modifier
                 .align(Alignment.Center)
-                .padding(horizontal = 16.dp)
+                .padding(horizontal = 12.dp)
         )
     }
 }
@@ -378,56 +379,59 @@ fun NeoBrutalSeekBar(
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(38.dp)
+                .height(34.dp)
         ) {
             val w = size.width
             val h = size.height
             val centerY = h / 2f
-            val trackHeight = 14.dp.toPx()
+            val trackHeight = 10.dp.toPx()
             val trackTop = centerY - trackHeight / 2f
-            val corner = CornerRadius(trackHeight / 2f, trackHeight / 2f)
+            val corner = CornerRadius(2.dp.toPx(), 2.dp.toPx())
 
-            val thumbWidth = 6.dp.toPx()
-            val thumbHeight = 32.dp.toPx()
+            val thumbWidth = 9.dp.toPx()
+            val thumbHeight = 24.dp.toPx()
             val thumbX = (displayProgress * (w - thumbWidth)).coerceIn(0f, (w - thumbWidth).coerceAtLeast(0f))
 
-            // Active pink left segment
-            val activeEnd = (thumbX - 4.dp.toPx()).coerceAtLeast(0f)
-            if (activeEnd > 2f) {
-                drawRoundRect(
-                    color = neo.pink,
-                    topLeft = Offset(0f, trackTop),
-                    size = Size(activeEnd, trackHeight),
-                    cornerRadius = corner
-                )
-            }
-
-            // Inactive dark slate right segment
-            val inactiveStart = (thumbX + thumbWidth + 4.dp.toPx()).coerceAtMost(w)
-            val inactiveWidth = (w - inactiveStart).coerceAtLeast(0f)
-            if (inactiveWidth > 2f) {
-                drawRoundRect(
-                    color = neo.seekTrack,
-                    topLeft = Offset(inactiveStart, trackTop),
-                    size = Size(inactiveWidth, trackHeight),
-                    cornerRadius = corner
-                )
-                // Small pink dot near right cap
-                if (inactiveWidth > 18.dp.toPx()) {
-                    drawCircle(
-                        color = neo.pink,
-                        radius = 2.2.dp.toPx(),
-                        center = Offset(w - 9.dp.toPx(), centerY)
-                    )
-                }
-            }
-
-            // Tall vertical pink cursor thumb
+            // Track outline box
             drawRoundRect(
-                color = neo.pink,
-                topLeft = Offset(thumbX, centerY - thumbHeight / 2f),
+                color = neo.seekTrack,
+                topLeft = Offset(0f, trackTop),
+                size = Size(w, trackHeight),
+                cornerRadius = corner
+            )
+            // Active bold buttonBg left segment
+            val activeW = thumbX.coerceAtLeast(0f)
+            if (activeW > 1f) {
+                drawRoundRect(
+                    color = neo.buttonBg,
+                    topLeft = Offset(0f, trackTop),
+                    size = Size(activeW, trackHeight),
+                    cornerRadius = corner
+                )
+            }
+            // Crisp black border around full track
+            drawRoundRect(
+                color = neo.border,
+                topLeft = Offset(0f, trackTop),
+                size = Size(w, trackHeight),
+                cornerRadius = corner,
+                style = Stroke(width = 1.6.dp.toPx())
+            )
+
+            // Crisp rectangular block thumb with black outline
+            val thumbTop = centerY - thumbHeight / 2f
+            drawRoundRect(
+                color = neo.buttonBg,
+                topLeft = Offset(thumbX, thumbTop),
                 size = Size(thumbWidth, thumbHeight),
-                cornerRadius = CornerRadius(thumbWidth / 2f, thumbWidth / 2f)
+                cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+            )
+            drawRoundRect(
+                color = neo.border,
+                topLeft = Offset(thumbX, thumbTop),
+                size = Size(thumbWidth, thumbHeight),
+                cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
+                style = Stroke(width = 1.8.dp.toPx())
             )
         }
     }
@@ -486,7 +490,7 @@ fun AddToPlaylistDialog(
                         items(userPlaylists, key = { it.id }) { pl ->
                             NeoBrutalCard(
                                 modifier = Modifier.fillMaxWidth(),
-                                cornerRadius = 12.dp,
+                                cornerRadius = 4.dp,
                                 shadowOffsetX = 2.dp,
                                 shadowOffsetY = 3.dp,
                                 onClick = {

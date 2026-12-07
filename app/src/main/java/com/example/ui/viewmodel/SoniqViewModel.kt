@@ -36,15 +36,18 @@ import com.example.data.repository.MusicRepository
 import com.example.data.repository.UpdateRepository
 import com.example.data.service.MusicPlaybackService
 import com.example.ui.theme.AccentColorTheme
+import com.example.ui.theme.AppTypographyOption
 import com.example.ui.theme.BackgroundThemeMode
 import com.example.ui.theme.ThemePaletteOption
 import com.example.util.AppIconManager
 import com.example.util.AppIconVariant
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.json.JSONArray
@@ -62,13 +65,25 @@ import com.example.data.model.SmartScannerSettings
 import com.example.data.model.UserOverrideDecision
 import com.example.data.repository.FileDeleteResult
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 
 enum class MainNavDestination {
     HOME, LIBRARY, SEARCH, SETTINGS, EQUALIZER
+}
+
+data class SearchResultsSnapshot(
+    val query: String = "",
+    val songs: List<Track> = emptyList(),
+    val albums: List<LocalAlbum> = emptyList(),
+    val artists: List<LocalArtist> = emptyList(),
+    val playlists: List<Playlist> = emptyList(),
+    val folders: List<LocalFolder> = emptyList()
+) {
+    val hasAnyResults: Boolean
+        get() = songs.isNotEmpty() || albums.isNotEmpty() || artists.isNotEmpty() ||
+            playlists.isNotEmpty() || folders.isNotEmpty()
 }
 
 enum class SoniqSubScreen {
@@ -176,9 +191,67 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
     private val _parsedLyrics = MutableStateFlow<List<LyricsLine>>(emptyList())
     val parsedLyrics: StateFlow<List<LyricsLine>> = _parsedLyrics.asStateFlow()
 
-    // Search
+    // Search (Debounced background search on Dispatchers.Default)
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+
+    private val _searchCategoryIndex = MutableStateFlow(0)
+    val searchCategoryIndex: StateFlow<Int> = _searchCategoryIndex.asStateFlow()
+
+    @OptIn(FlowPreview::class)
+    val searchResults: StateFlow<SearchResultsSnapshot> = combine(
+        _searchQuery.debounce(180L).map { it.trim().lowercase() },
+        _searchCategoryIndex,
+        allTracks,
+        albums,
+        artists
+    ) { q, catIdx, tracks, albumList, artistList ->
+        Triple(q, catIdx, Triple(tracks, albumList, artistList))
+    }.combine(combine(playlists, folders) { pl, fl -> pl to fl }) { firstTriple, secondPair ->
+        val q = firstTriple.first
+        val catIdx = firstTriple.second
+        val (tracks, albumList, artistList) = firstTriple.third
+        val (playlistList, folderList) = secondPair
+        if (q.isEmpty()) {
+            SearchResultsSnapshot()
+        } else {
+            val matchedSongs = when (catIdx) {
+                0 -> tracks.filter {
+                    it.title.lowercase().contains(q) ||
+                        it.artist.lowercase().contains(q) ||
+                        it.album.lowercase().contains(q) ||
+                        it.folderName.lowercase().contains(q) ||
+                        it.lyrics.lowercase().contains(q)
+                }
+                1 -> tracks.filter { it.title.lowercase().contains(q) || it.artist.lowercase().contains(q) }
+                6 -> tracks.filter { it.lyrics.lowercase().contains(q) }
+                else -> emptyList()
+            }
+            val matchedAlbums = if (catIdx == 0 || catIdx == 2) {
+                albumList.filter { it.title.lowercase().contains(q) || it.artist.lowercase().contains(q) }
+            } else emptyList()
+            val matchedArtists = if (catIdx == 0 || catIdx == 3) {
+                artistList.filter { it.name.lowercase().contains(q) }
+            } else emptyList()
+            val matchedPlaylists = if (catIdx == 0 || catIdx == 4) {
+                playlistList.filter { it.name.lowercase().contains(q) || it.description.lowercase().contains(q) }
+            } else emptyList()
+            val matchedFolders = if (catIdx == 0 || catIdx == 5) {
+                folderList.filter { it.name.lowercase().contains(q) || it.path.lowercase().contains(q) }
+            } else emptyList()
+
+            SearchResultsSnapshot(
+                query = q,
+                songs = matchedSongs,
+                albums = matchedAlbums,
+                artists = matchedArtists,
+                playlists = matchedPlaylists,
+                folders = matchedFolders
+            )
+        }
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SearchResultsSnapshot())
 
     // Player Customization & Settings (Persistent)
     private val _playerSettings = MutableStateFlow(settingsRepository.loadSettings())
@@ -188,7 +261,7 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
     private val _listeningStats = MutableStateFlow(settingsRepository.loadStats())
     val listeningStats: StateFlow<ListeningStatistics> = _listeningStats.asStateFlow()
 
-    // Sorted tracks for Home Screen (all 10 sort modes + fallback-free full coverage)
+    // Sorted tracks for Home Screen (all 10 sort modes + Asc/Desc toggle + full coverage)
     val sortedHomeTracks: StateFlow<List<Track>> = combine(
         allTracks,
         repository.getRecentHistory(),
@@ -198,7 +271,8 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
             tracks = tracks,
             option = settings.homeSortOption,
             recentHistoryTrackIds = history.map { it.trackId },
-            customOrderIds = settings.customSongOrderIds
+            customOrderIds = settings.customSongOrderIds,
+            ascendingOverride = settings.homeSortAscending
         )
     }
         .flowOn(Dispatchers.Default)
@@ -498,6 +572,10 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
         _queueIndex.value = safeIndex
         val track = q[safeIndex]
         audioEngine.playTrack(track)
+        viewModelScope.launch {
+            repository.recordListening(track.id)
+            updateStats()
+        }
     }
 
     fun seekTo(positionMs: Long) {
@@ -765,11 +843,13 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
     }
 
     fun importManualLyrics(trackId: String, newLyrics: String) {
+        val current = playbackState.value.currentTrack
+        if (current?.id == trackId) {
+            _parsedLyrics.value = LocalLyricsParser.parseLrc(newLyrics)
+            audioEngine.updateCurrentTrack(current.copy(lyrics = newLyrics))
+        }
         viewModelScope.launch {
             repository.updateTrackLyrics(trackId, newLyrics)
-            if (playbackState.value.currentTrack?.id == trackId) {
-                _parsedLyrics.value = LocalLyricsParser.parseLrc(newLyrics)
-            }
         }
     }
 
@@ -1129,13 +1209,38 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
     }
 
     fun updateThemePalette(palette: ThemePaletteOption) {
-        val nextBg = if (palette.isDarkPalette) BackgroundThemeMode.DARK else BackgroundThemeMode.LIGHT
-        _playerSettings.value = _playerSettings.value.copy(
+        val current = _playerSettings.value
+        val nextBg = when (current.bgTheme) {
+            BackgroundThemeMode.SYSTEM_AUTO, BackgroundThemeMode.AMOLED_BLACK -> current.bgTheme
+            else -> if (palette.isDarkPalette) BackgroundThemeMode.DARK else BackgroundThemeMode.LIGHT
+        }
+        val nextAccent = if (palette == ThemePaletteOption.KOMI_INDUSTRIAL) {
+            AccentColorTheme.KOMI_RED
+        } else {
+            AccentColorTheme.PINK
+        }
+        _playerSettings.value = current.copy(
             themePalette = palette,
-            accentTheme = AccentColorTheme.PINK,
+            accentTheme = nextAccent,
             isDarkMode = palette.isDarkPalette,
-            bgTheme = nextBg
+            bgTheme = nextBg,
+            customButtonHex = ""
         )
+        persistSettings()
+    }
+
+    fun updateTypography(option: AppTypographyOption) {
+        _playerSettings.value = _playerSettings.value.copy(typographyOption = option)
+        persistSettings()
+    }
+
+    fun updateCustomButtonHex(hex: String) {
+        _playerSettings.value = _playerSettings.value.copy(customButtonHex = hex.trim())
+        persistSettings()
+    }
+
+    fun updateCustomIconHex(hex: String) {
+        _playerSettings.value = _playerSettings.value.copy(customIconHex = hex.trim())
         persistSettings()
     }
 
@@ -1155,9 +1260,36 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
         } else {
             _playerSettings.value.customSongOrderIds
         }
+        val defaultAscending = when (option) {
+            HomeSortOption.TITLE_ASC,
+            HomeSortOption.ARTIST_ASC,
+            HomeSortOption.ALBUM_ASC,
+            HomeSortOption.DURATION_ASC,
+            HomeSortOption.CUSTOM_ORDER -> true
+            else -> false
+        }
         _playerSettings.value = _playerSettings.value.copy(
             homeSortOption = option,
+            homeSortAscending = defaultAscending,
             customSongOrderIds = updatedCustomOrder
+        )
+        persistSettings()
+    }
+
+    fun toggleHomeSortDirection() {
+        val cur = _playerSettings.value
+        val toggledOption = when (cur.homeSortOption) {
+            HomeSortOption.TITLE_ASC -> HomeSortOption.TITLE_DESC
+            HomeSortOption.TITLE_DESC -> HomeSortOption.TITLE_ASC
+            HomeSortOption.ARTIST_ASC -> HomeSortOption.ARTIST_DESC
+            HomeSortOption.ARTIST_DESC -> HomeSortOption.ARTIST_ASC
+            HomeSortOption.DURATION_ASC -> HomeSortOption.DURATION_DESC
+            HomeSortOption.DURATION_DESC -> HomeSortOption.DURATION_ASC
+            else -> cur.homeSortOption
+        }
+        _playerSettings.value = cur.copy(
+            homeSortOption = toggledOption,
+            homeSortAscending = !cur.homeSortAscending
         )
         persistSettings()
     }
@@ -1166,7 +1298,8 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
         val cleanIds = TrackSorter.reconcileCustomOrder(orderedIds, allTracks.value)
         _playerSettings.value = _playerSettings.value.copy(
             customSongOrderIds = cleanIds,
-            homeSortOption = if (activateCustomSort) HomeSortOption.CUSTOM_ORDER else _playerSettings.value.homeSortOption
+            homeSortOption = if (activateCustomSort) HomeSortOption.CUSTOM_ORDER else _playerSettings.value.homeSortOption,
+            homeSortAscending = if (activateCustomSort) true else _playerSettings.value.homeSortAscending
         )
         persistSettings()
     }
@@ -1189,7 +1322,7 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
     fun updateBackgroundTheme(mode: BackgroundThemeMode) {
         _playerSettings.value = _playerSettings.value.copy(
             bgTheme = mode,
-            isDarkMode = (mode != BackgroundThemeMode.LIGHT && mode != BackgroundThemeMode.PURE_WHITE)
+            isDarkMode = (mode != BackgroundThemeMode.LIGHT && mode != BackgroundThemeMode.PURE_WHITE && mode != BackgroundThemeMode.SYSTEM_AUTO)
         )
         persistSettings()
     }
@@ -1340,7 +1473,11 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
     val initialPlayerViewMode: StateFlow<Int> = _initialPlayerViewMode.asStateFlow()
 
     fun openFullPlayer() {
-        _initialPlayerViewMode.value = if (_playerSettings.value.playerLayout == PlayerLayout.FULLSCREEN_LYRICS) 1 else 0
+        val currentTrack = playbackState.value.currentTrack
+        val lyricsExist = _parsedLyrics.value.isNotEmpty() || (currentTrack?.lyrics?.isNotBlank() == true)
+        val shouldShowLyrics = (_playerSettings.value.lyricsSettings.autoDisplayLyrics && lyricsExist) ||
+            _playerSettings.value.playerLayout == PlayerLayout.FULLSCREEN_LYRICS
+        _initialPlayerViewMode.value = if (shouldShowLyrics) 1 else 0
         _isFullPlayerOpen.value = true
     }
 
@@ -1371,6 +1508,10 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
 
     fun updateSearchQuery(query: String) {
         _searchQuery.value = query
+    }
+
+    fun updateSearchCategory(index: Int) {
+        _searchCategoryIndex.value = index
     }
 
     private fun updateStats() {

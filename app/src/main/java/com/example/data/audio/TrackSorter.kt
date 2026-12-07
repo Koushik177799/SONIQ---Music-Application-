@@ -13,12 +13,13 @@ object TrackSorter {
         tracks: List<Track>,
         option: HomeSortOption,
         recentHistoryTrackIds: List<String> = emptyList(),
-        customOrderIds: List<String> = emptyList()
+        customOrderIds: List<String> = emptyList(),
+        ascendingOverride: Boolean? = null
     ): List<Track> {
         val uniqueTracks = tracks.distinctBy { it.id }
         if (uniqueTracks.isEmpty()) return emptyList()
 
-        return when (option) {
+        val baseSorted = when (option) {
             HomeSortOption.RECENTLY_ADDED -> uniqueTracks.sortedWith(
                 compareByDescending<Track> { it.dateAdded }
                     .thenBy { it.title.lowercase() }
@@ -103,6 +104,21 @@ object TrackSorter {
                 ordered
             }
         }
+
+        if (ascendingOverride == null) return baseSorted
+        val naturallyAscending = when (option) {
+            HomeSortOption.TITLE_ASC,
+            HomeSortOption.ARTIST_ASC,
+            HomeSortOption.ALBUM_ASC,
+            HomeSortOption.DURATION_ASC,
+            HomeSortOption.CUSTOM_ORDER -> true
+            HomeSortOption.RECENTLY_ADDED,
+            HomeSortOption.RECENTLY_PLAYED,
+            HomeSortOption.TITLE_DESC,
+            HomeSortOption.ARTIST_DESC,
+            HomeSortOption.DURATION_DESC -> false
+        }
+        return if (ascendingOverride == naturallyAscending) baseSorted else baseSorted.reversed()
     }
 
     fun reconcileCustomOrder(

@@ -19,6 +19,7 @@ import com.example.data.model.SmartScannerSettings
 import com.example.data.model.UiInterfaceStyle
 import com.example.data.model.VisualizerType
 import com.example.ui.theme.AccentColorTheme
+import com.example.ui.theme.AppTypographyOption
 import com.example.ui.theme.BackgroundThemeMode
 import com.example.ui.theme.ThemePaletteOption
 import org.json.JSONArray
@@ -50,16 +51,20 @@ class SettingsRepository(context: Context) {
             } catch (_: Exception) { UiInterfaceStyle.IOS_26 }
 
             val themePalette = try {
-                ThemePaletteOption.valueOf(json.optString("themePalette", ThemePaletteOption.CLASSIC_80S_VOX.name))
-            } catch (_: Exception) { ThemePaletteOption.CLASSIC_80S_VOX }
+                ThemePaletteOption.valueOf(json.optString("themePalette", ThemePaletteOption.KOMI_INDUSTRIAL.name))
+            } catch (_: Exception) { ThemePaletteOption.KOMI_INDUSTRIAL }
 
             val bgTheme = try {
                 BackgroundThemeMode.valueOf(json.optString("bgTheme", BackgroundThemeMode.LIGHT.name))
             } catch (_: Exception) { BackgroundThemeMode.LIGHT }
 
             val accentTheme = try {
-                AccentColorTheme.valueOf(json.optString("accentTheme", AccentColorTheme.PINK.name))
-            } catch (_: Exception) { AccentColorTheme.PINK }
+                AccentColorTheme.valueOf(json.optString("accentTheme", AccentColorTheme.KOMI_RED.name))
+            } catch (_: Exception) { AccentColorTheme.KOMI_RED }
+
+            val typographyOption = try {
+                AppTypographyOption.valueOf(json.optString("typographyOption", AppTypographyOption.INDUSTRIAL_CONDENSED.name))
+            } catch (_: Exception) { AppTypographyOption.INDUSTRIAL_CONDENSED }
 
             val appIcon = try {
                 CustomAppIcon.valueOf(json.optString("appIcon", CustomAppIcon.ORIGINAL_SONIQ.name))
@@ -125,7 +130,8 @@ class SettingsRepository(context: Context) {
                     inactiveBlurDp = lyricsJson.optDouble("inactiveBlurDp", 0.0).toFloat(),
                     highlightColor = highlight,
                     isWordByWordKaraokeEnabled = lyricsJson.optBoolean("isWordByWordKaraokeEnabled", false),
-                    showTranslation = lyricsJson.optBoolean("showTranslation", false)
+                    showTranslation = lyricsJson.optBoolean("showTranslation", false),
+                    autoDisplayLyrics = lyricsJson.optBoolean("autoDisplayLyrics", false)
                 )
             } else {
                 LyricsCustomizationSettings()
@@ -192,8 +198,11 @@ class SettingsRepository(context: Context) {
                 themePalette = themePalette,
                 bgTheme = bgTheme,
                 accentTheme = accentTheme,
-                customAccentHex = json.optString("customAccentHex", "#F00078"),
-                customBgHex = json.optString("customBgHex", "#F7F7F7"),
+                typographyOption = typographyOption,
+                customAccentHex = json.optString("customAccentHex", "#E12626"),
+                customBgHex = json.optString("customBgHex", "#F5EFE2"),
+                customButtonHex = json.optString("customButtonHex", ""),
+                customIconHex = json.optString("customIconHex", ""),
                 appIcon = appIcon,
                 crossfadeSeconds = json.optInt("crossfadeSeconds", 3),
                 isGaplessEnabled = json.optBoolean("isGaplessEnabled", true),
@@ -222,6 +231,7 @@ class SettingsRepository(context: Context) {
                 isBlurredBackgroundEnabled = json.optBoolean("isBlurredBackgroundEnabled", true),
                 smartScannerSettings = smartScannerSettings,
                 homeSortOption = homeSortOption,
+                homeSortAscending = json.optBoolean("homeSortAscending", false),
                 customSongOrderIds = customSongOrderIds
             )
         } catch (_: Exception) {
@@ -236,8 +246,11 @@ class SettingsRepository(context: Context) {
                 put("themePalette", settings.themePalette.name)
                 put("bgTheme", settings.bgTheme.name)
                 put("accentTheme", settings.accentTheme.name)
+                put("typographyOption", settings.typographyOption.name)
                 put("customAccentHex", settings.customAccentHex)
                 put("customBgHex", settings.customBgHex)
+                put("customButtonHex", settings.customButtonHex)
+                put("customIconHex", settings.customIconHex)
                 put("appIcon", settings.appIcon.name)
                 put("crossfadeSeconds", settings.crossfadeSeconds)
                 put("isGaplessEnabled", settings.isGaplessEnabled)
@@ -272,6 +285,7 @@ class SettingsRepository(context: Context) {
                     put("highlightColor", settings.lyricsSettings.highlightColor.name)
                     put("isWordByWordKaraokeEnabled", settings.lyricsSettings.isWordByWordKaraokeEnabled)
                     put("showTranslation", settings.lyricsSettings.showTranslation)
+                    put("autoDisplayLyrics", settings.lyricsSettings.autoDisplayLyrics)
                 }
                 put("lyricsSettings", lyricsJson)
 
@@ -299,6 +313,7 @@ class SettingsRepository(context: Context) {
                 }
                 put("smartScannerSettings", scannerJson)
                 put("homeSortOption", settings.homeSortOption.name)
+                put("homeSortAscending", settings.homeSortAscending)
                 put("customSongOrderIds", JSONArray(settings.customSongOrderIds.distinct()))
             }
 

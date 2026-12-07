@@ -132,4 +132,35 @@ class TrackSorterAndOrderTest {
         assertEquals(listOf("t3", "t2", "t1"), movedStepClamped)
         assertTrue(movedStepClamped.distinct().size == sampleTracks.size)
     }
+
+    @Test
+    fun testBidirectionalAscendingOverrideOnAnySortOption() {
+        val recentDesc = TrackSorter.sortTracks(
+            sampleTracks,
+            HomeSortOption.RECENTLY_ADDED,
+            ascendingOverride = false
+        ).map { it.id }
+        assertEquals(listOf("t2", "t3", "t1"), recentDesc)
+
+        val recentAsc = TrackSorter.sortTracks(
+            sampleTracks,
+            HomeSortOption.RECENTLY_ADDED,
+            ascendingOverride = true
+        ).map { it.id }
+        assertEquals(listOf("t1", "t3", "t2"), recentAsc)
+
+        val titleAsc = TrackSorter.sortTracks(
+            sampleTracks,
+            HomeSortOption.TITLE_ASC,
+            ascendingOverride = true
+        ).map { it.id }
+        assertEquals(listOf("t2", "t3", "t1"), titleAsc)
+
+        val titleDesc = TrackSorter.sortTracks(
+            sampleTracks,
+            HomeSortOption.TITLE_ASC,
+            ascendingOverride = false
+        ).map { it.id }
+        assertEquals(listOf("t1", "t3", "t2"), titleDesc)
+    }
 }

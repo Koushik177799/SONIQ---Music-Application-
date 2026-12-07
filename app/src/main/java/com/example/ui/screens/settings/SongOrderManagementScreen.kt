@@ -111,23 +111,25 @@ fun SongOrderManagementScreen(
                 NeoBrutalIconButton(
                     onClick = onBack,
                     size = 48.dp,
+                    cornerRadius = 5.dp,
                     modifier = Modifier.testTag("song_order_back_btn")
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = "Back to Settings",
-                        tint = neo.textPrimary
+                        tint = neo.iconPrimary
                     )
                 }
                 Spacer(modifier = Modifier.width(12.dp))
                 Column {
                     NeoBrutalPillBadge(
-                        text = "Song Order",
+                        text = "SONG ORDER",
                         backgroundColor = neo.yellow,
                         textColor = neo.onYellow,
-                        fontSize = 18,
-                        horizontalPadding = 16.dp,
-                        verticalPadding = 8.dp
+                        fontSize = 17,
+                        cornerRadius = 4.dp,
+                        horizontalPadding = 14.dp,
+                        verticalPadding = 7.dp
                     )
                 }
             }
@@ -136,12 +138,13 @@ fun SongOrderManagementScreen(
                 onClick = { viewModel.restoreOriginalSongOrder() },
                 backgroundColor = neo.card,
                 size = 48.dp,
+                cornerRadius = 5.dp,
                 modifier = Modifier.testTag("song_order_restore_btn")
             ) {
                 Icon(
                     imageVector = Icons.Default.RestartAlt,
                     contentDescription = "Restore Original Order",
-                    tint = neo.pink
+                    tint = neo.buttonBg
                 )
             }
         }
@@ -151,7 +154,7 @@ fun SongOrderManagementScreen(
         // Status + Action Card
         NeoBrutalCard(
             modifier = Modifier.fillMaxWidth(),
-            cornerRadius = 18.dp
+            cornerRadius = 5.dp
         ) {
             Column(
                 modifier = Modifier
@@ -171,8 +174,8 @@ fun SongOrderManagementScreen(
                     NeoBrutalFilterChip(
                         label = if (isCustomSortActive) "Custom Order Active" else "Use on Home",
                         isSelected = isCustomSortActive,
-                        selectedBackgroundColor = neo.pink,
-                        selectedTextColor = neo.onPink,
+                        selectedBackgroundColor = neo.buttonBg,
+                        selectedTextColor = neo.onButtonBg,
                         onClick = {
                             if (isCustomSortActive) {
                                 viewModel.setHomeSortOption(HomeSortOption.RECENTLY_ADDED)
@@ -206,7 +209,7 @@ fun SongOrderManagementScreen(
         if (orderedTracks.isEmpty()) {
             NeoBrutalCard(
                 modifier = Modifier.fillMaxWidth(),
-                cornerRadius = 18.dp
+                cornerRadius = 5.dp
             ) {
                 Column(
                     modifier = Modifier
@@ -217,7 +220,7 @@ fun SongOrderManagementScreen(
                     Icon(
                         imageVector = Icons.Default.MusicNote,
                         contentDescription = null,
-                        tint = neo.pink,
+                        tint = neo.buttonBg,
                         modifier = Modifier.size(40.dp)
                     )
                     Spacer(modifier = Modifier.height(8.dp))
@@ -259,7 +262,7 @@ fun SongOrderManagementScreen(
                             }
                             .testTag("song_order_item_${track.id}"),
                         backgroundColor = if (isDragging) neo.yellow else neo.card,
-                        cornerRadius = 16.dp,
+                        cornerRadius = 5.dp,
                         shadowOffsetX = 2.5.dp,
                         shadowOffsetY = 3.5.dp
                     ) {
@@ -334,9 +337,9 @@ fun SongOrderManagementScreen(
                             Box(
                                 modifier = Modifier
                                     .size(28.dp)
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .clip(RoundedCornerShape(4.dp))
                                     .background(neo.background)
-                                    .border(1.5.dp, neo.border, RoundedCornerShape(8.dp)),
+                                    .border(1.5.dp, neo.border, RoundedCornerShape(4.dp)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
@@ -351,10 +354,10 @@ fun SongOrderManagementScreen(
                             SoniqArtworkImage(
                                 model = track.coverUrl,
                                 contentDescription = track.title,
-                                shape = RoundedCornerShape(10.dp),
+                                shape = RoundedCornerShape(4.dp),
                                 modifier = Modifier
                                     .size(42.dp)
-                                    .border(1.5.dp, neo.border, RoundedCornerShape(10.dp)),
+                                    .border(1.5.dp, neo.border, RoundedCornerShape(4.dp)),
                                 iconSize = 18.dp
                             )
 

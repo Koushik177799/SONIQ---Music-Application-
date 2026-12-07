@@ -508,18 +508,7 @@ class AudioEngine(private val context: Context) {
                 eqBandGains = currentGains,
                 activePresetName = "Custom"
             )
-            try {
-                equalizer?.let { eq ->
-                    if (bandIndex < eq.numberOfBands) {
-                        val range = eq.bandLevelRange
-                        val minLevel = range[0].toInt()
-                        val maxLevel = range[1].toInt()
-                        val targetMb = (currentGains[bandIndex] * 100).toInt()
-                        val clampedMb = targetMb.coerceIn(minLevel, maxLevel).toShort()
-                        eq.setBandLevel(bandIndex.toShort(), clampedMb)
-                    }
-                }
-            } catch (ignored: Exception) {}
+            applyEqGains(currentGains)
         }
     }
 
@@ -536,16 +525,27 @@ class AudioEngine(private val context: Context) {
     }
 
     private fun applyEqGains(gains: List<Float>) {
+        if (gains.isEmpty()) return
         try {
             equalizer?.let { eq ->
-                val numBands = eq.numberOfBands.toInt()
+                val numBands = eq.numberOfBands.toInt().coerceAtLeast(1)
                 val range = eq.bandLevelRange
                 val minLevel = range[0].toInt()
                 val maxLevel = range[1].toInt()
-                for (i in 0 until min(numBands, gains.size)) {
-                    val targetMb = (gains[i] * 100).toInt()
+                val totalUi = gains.size
+                for (hwBand in 0 until numBands) {
+                    val mappedGains = gains.indices
+                        .filter { idx -> ((idx * numBands) / totalUi).coerceIn(0, numBands - 1) == hwBand }
+                        .map { gains[it] }
+                    val avgDb = if (mappedGains.isNotEmpty()) {
+                        mappedGains.average().toFloat()
+                    } else {
+                        val fallbackIdx = ((hwBand * totalUi) / numBands).coerceIn(0, totalUi - 1)
+                        gains[fallbackIdx]
+                    }
+                    val targetMb = (avgDb * 100f).toInt()
                     val clampedMb = targetMb.coerceIn(minLevel, maxLevel).toShort()
-                    eq.setBandLevel(i.toShort(), clampedMb)
+                    eq.setBandLevel(hwBand.toShort(), clampedMb)
                 }
             }
         } catch (ignored: Exception) {}

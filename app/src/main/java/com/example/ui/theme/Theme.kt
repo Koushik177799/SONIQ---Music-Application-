@@ -1,5 +1,6 @@
 package com.example.ui.theme
 
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -10,6 +11,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.data.model.UiInterfaceStyle
 import kotlin.math.max
@@ -17,11 +19,14 @@ import kotlin.math.min
 
 data class CustomThemeConfig(
     val uiInterfaceStyle: UiInterfaceStyle = UiInterfaceStyle.IOS_26,
-    val themePalette: ThemePaletteOption = ThemePaletteOption.CLASSIC_80S_VOX,
-    val accent: AccentColorTheme = AccentColorTheme.PINK,
+    val themePalette: ThemePaletteOption = ThemePaletteOption.KOMI_INDUSTRIAL,
+    val accent: AccentColorTheme = AccentColorTheme.KOMI_RED,
+    val typographyOption: AppTypographyOption = AppTypographyOption.INDUSTRIAL_CONDENSED,
     val backgroundMode: BackgroundThemeMode = BackgroundThemeMode.LIGHT,
-    val customAccentHex: String = "#F00078",
-    val customBgHex: String = "#F7F7F7",
+    val customAccentHex: String = "#E12626",
+    val customBgHex: String = "#F5EFE2",
+    val customButtonHex: String = "",
+    val customIconHex: String = "",
     val glassTransparency: Float = 0.25f,
     val blurIntensity: Float = 24f
 )
@@ -37,11 +42,15 @@ data class NeoBrutalColors(
     val pink: Color = NeoBrutalPink,
     val yellow: Color = NeoBrutalYellow,
     val cyan: Color = NeoBrutalCyan,
+    val buttonBg: Color = NeoBrutalPink,
+    val onButtonBg: Color = Color.White,
+    val iconPrimary: Color = NeoBrutalTextPrimary,
+    val cornerRadius: Dp = 5.dp,
     val seekTrack: Color = NeoBrutalSeekTrack,
-    val sectionHeaderAccent: Color = Color(0xFF9C7B00),
+    val sectionHeaderAccent: Color = Color(0xFFB31D1D),
     val onPink: Color = Color.White,
     val onYellow: Color = Color(0xFF111111),
-    val onCyan: Color = Color(0xFF111111),
+    val onCyan: Color = Color.White,
     val isDark: Boolean = false
 )
 
@@ -53,14 +62,18 @@ val MaterialTheme.neoBrutal: NeoBrutalColors
     get() = LocalNeoBrutalColors.current
 
 /**
- * Pure JVM-testable theme resolution engine guaranteeing accessible Light & Dark mode
- * color inversion without ever inverting album artwork or visualizers.
+ * Pure JVM-testable theme resolution engine guaranteeing accessible Light, Dark & System Auto
+ * color contrast without ever inverting album artwork or visualizers.
  */
 object SoniqThemeEngine {
 
-    fun resolveNeoBrutalColors(themeConfig: CustomThemeConfig): NeoBrutalColors {
+    fun resolveNeoBrutalColors(
+        themeConfig: CustomThemeConfig,
+        systemIsDark: Boolean = false
+    ): NeoBrutalColors {
         val palette = themeConfig.themePalette
         val isDark = when (themeConfig.backgroundMode) {
+            BackgroundThemeMode.SYSTEM_AUTO -> systemIsDark
             BackgroundThemeMode.AMOLED_BLACK,
             BackgroundThemeMode.DARK,
             BackgroundThemeMode.MIDNIGHT_BLUE,
@@ -74,12 +87,21 @@ object SoniqThemeEngine {
         }
 
         val effectiveBg = when (themeConfig.backgroundMode) {
+            BackgroundThemeMode.SYSTEM_AUTO -> {
+                if (isDark) {
+                    if (palette == ThemePaletteOption.KOMI_INDUSTRIAL) DarkBackground
+                    else if (palette.isDarkPalette && palette.background.luminance() < 0.08f) palette.background
+                    else Color(0xFF141312)
+                } else {
+                    if (!palette.isDarkPalette) palette.background else NeoBrutalBg
+                }
+            }
             BackgroundThemeMode.CUSTOM_THEME -> parseHexColorOrNull(themeConfig.customBgHex) ?: palette.background
             BackgroundThemeMode.AMOLED_BLACK -> Color(0xFF000000)
-            BackgroundThemeMode.DARK -> if (palette.isDarkPalette && palette.background.luminance() < 0.08f) {
-                palette.background
-            } else {
-                Color(0xFF08080C)
+            BackgroundThemeMode.DARK -> when {
+                palette == ThemePaletteOption.KOMI_INDUSTRIAL -> DarkBackground
+                palette.isDarkPalette && palette.background.luminance() < 0.08f -> palette.background
+                else -> Color(0xFF08080C)
             }
             BackgroundThemeMode.MIDNIGHT_BLUE -> Color(0xFF070B18)
             BackgroundThemeMode.PURPLE -> Color(0xFF100720)
@@ -88,12 +110,11 @@ object SoniqThemeEngine {
         }
 
         val effectiveCard = if (isDark) {
-            if (palette.isDarkPalette && palette.card.luminance() in 0.01f..0.12f &&
-                themeConfig.backgroundMode != BackgroundThemeMode.AMOLED_BLACK
-            ) {
-                palette.card
-            } else {
-                Color(0xFF141418)
+            when {
+                themeConfig.backgroundMode == BackgroundThemeMode.AMOLED_BLACK -> Color(0xFF141418)
+                palette == ThemePaletteOption.KOMI_INDUSTRIAL -> DarkSurface
+                palette.isDarkPalette && palette.card.luminance() in 0.01f..0.12f -> palette.card
+                else -> Color(0xFF141418)
             }
         } else {
             if (!palette.isDarkPalette) palette.card else Color(0xFFFFFFFF)
@@ -112,24 +133,29 @@ object SoniqThemeEngine {
         val effectiveTextSecondary = if (isDark) {
             Color(0xFFBDBDBD)
         } else {
-            Color(0xFF555555)
+            if (palette == ThemePaletteOption.KOMI_INDUSTRIAL && themeConfig.backgroundMode == BackgroundThemeMode.LIGHT) {
+                palette.textSecondary
+            } else {
+                Color(0xFF555555)
+            }
         }
 
         val effectiveBorder = if (isDark) {
-            if (palette.border.luminance() >= 0.45f) palette.border else Color(0xFFF2F2F7)
+            if (palette.border.luminance() >= 0.45f) palette.border else Color(0xFFF2ECE1)
         } else {
-            if (palette.border.luminance() <= 0.35f) palette.border else Color(0xFF080808)
+            if (palette.border.luminance() <= 0.35f) palette.border else Color(0xFF111111)
         }
 
         val effectiveShadow = if (isDark) {
             Color(0xFF000000)
         } else {
-            if (palette.shadow.luminance() <= 0.35f) palette.shadow else Color(0xFF080808)
+            if (palette.shadow.luminance() <= 0.35f) palette.shadow else Color(0xFF111111)
         }
 
         val rawPink = when (themeConfig.accent) {
             AccentColorTheme.CUSTOM -> parseHexColorOrNull(themeConfig.customAccentHex) ?: palette.pink
-            AccentColorTheme.PINK -> palette.pink
+            AccentColorTheme.KOMI_RED -> if (palette == ThemePaletteOption.KOMI_INDUSTRIAL) palette.pink else AccentColorTheme.KOMI_RED.primary
+            AccentColorTheme.PINK -> if (palette != ThemePaletteOption.KOMI_INDUSTRIAL) palette.pink else AccentColorTheme.PINK.primary
             else -> themeConfig.accent.primary
         }
 
@@ -137,9 +163,24 @@ object SoniqThemeEngine {
         val effectiveYellow = adaptAccentForSurface(palette.yellow, isDark)
         val effectiveCyan = adaptAccentForSurface(palette.cyan, isDark)
 
+        val customBtnParsed = parseHexColorOrNull(themeConfig.customButtonHex)
+        val effectiveButtonBg = if (customBtnParsed != null) {
+            adaptAccentForSurface(customBtnParsed, isDark)
+        } else {
+            effectivePink
+        }
+
+        val customIconParsed = parseHexColorOrNull(themeConfig.customIconHex)
+        val effectiveIconPrimary = if (customIconParsed != null) {
+            adaptAccentForSurface(customIconParsed, isDark)
+        } else {
+            effectiveTextPrimary
+        }
+
         val onPinkColor = accessibleForegroundOn(effectivePink)
         val onYellowColor = accessibleForegroundOn(effectiveYellow)
         val onCyanColor = accessibleForegroundOn(effectiveCyan)
+        val onButtonColor = accessibleForegroundOn(effectiveButtonBg)
 
         return NeoBrutalColors(
             background = effectiveBg,
@@ -151,8 +192,12 @@ object SoniqThemeEngine {
             pink = effectivePink,
             yellow = effectiveYellow,
             cyan = effectiveCyan,
-            seekTrack = if (isDark) Color(0xFF393646) else Color(0xFF4A4656),
-            sectionHeaderAccent = if (isDark) effectiveYellow else Color(0xFF9C7B00),
+            buttonBg = effectiveButtonBg,
+            onButtonBg = onButtonColor,
+            iconPrimary = effectiveIconPrimary,
+            cornerRadius = 5.dp,
+            seekTrack = if (isDark) Color(0xFF393646) else Color(0xFFD6CEBE),
+            sectionHeaderAccent = if (isDark) effectiveYellow else effectivePink,
             onPink = onPinkColor,
             onYellow = onYellowColor,
             onCyan = onCyanColor,
@@ -173,7 +218,6 @@ object SoniqThemeEngine {
         return when {
             isDark && lum < 0.14f -> {
                 if (saturation < 0.18f) {
-                    // Invert near-achromatic dark ink (e.g. Monochrome Ink #111111 -> #EEEEEE)
                     Color(
                         red = (1f - color.red).coerceIn(0.82f, 0.96f),
                         green = (1f - color.green).coerceIn(0.82f, 0.96f),
@@ -181,17 +225,15 @@ object SoniqThemeEngine {
                         alpha = color.alpha
                     )
                 } else {
-                    // Lift dark chromatic accent into vivid pastel-neon range on black cards
                     Color(
-                        red = (color.red + 0.35f).coerceAtMost(1f),
-                        green = (color.green + 0.35f).coerceAtMost(1f),
-                        blue = (color.blue + 0.35f).coerceAtMost(1f),
+                        red = (color.red + 0.25f).coerceAtMost(1f),
+                        green = (color.green + 0.25f).coerceAtMost(1f),
+                        blue = (color.blue + 0.25f).coerceAtMost(1f),
                         alpha = color.alpha
                     )
                 }
             }
             !isDark && lum > 0.85f -> {
-                // Bright white frost accents on white cards invert cleanly to crisp dark charcoal
                 if (saturation < 0.18f) {
                     Color(0xFF141418)
                 } else {
@@ -216,6 +258,7 @@ object SoniqThemeEngine {
      */
     fun parseHexColorOrNull(hex: String?): Color? {
         val cleaned = hex?.trim()?.removePrefix("#") ?: return null
+        if (cleaned.isEmpty()) return null
         val value = cleaned.toLongOrNull(16) ?: return null
         return when (cleaned.length) {
             6 -> Color(
@@ -240,8 +283,12 @@ fun SoniqTheme(
     themeConfig: CustomThemeConfig = CustomThemeConfig(),
     content: @Composable () -> Unit
 ) {
-    val neoBrutalColors = remember(themeConfig) {
-        SoniqThemeEngine.resolveNeoBrutalColors(themeConfig)
+    val systemIsDark = isSystemInDarkTheme()
+    val neoBrutalColors = remember(themeConfig, systemIsDark) {
+        SoniqThemeEngine.resolveNeoBrutalColors(themeConfig, systemIsDark)
+    }
+    val typography = remember(themeConfig.typographyOption) {
+        buildSoniqTypography(themeConfig.typographyOption)
     }
 
     val isDark = neoBrutalColors.isDark
@@ -256,13 +303,13 @@ fun SoniqTheme(
 
     val colorScheme = if (!isDark) {
         lightColorScheme(
-            primary = effectivePink,
-            onPrimary = neoBrutalColors.onPink,
+            primary = neoBrutalColors.buttonBg,
+            onPrimary = neoBrutalColors.onButtonBg,
             primaryContainer = effectiveYellow,
             onPrimaryContainer = neoBrutalColors.onYellow,
             secondary = effectiveCyan,
             onSecondary = neoBrutalColors.onCyan,
-            secondaryContainer = Color(0xFFEDEDEF),
+            secondaryContainer = Color(0xFFEDE6D6),
             onSecondaryContainer = effectiveTextPrimary,
             tertiary = effectiveYellow,
             onTertiary = neoBrutalColors.onYellow,
@@ -270,25 +317,25 @@ fun SoniqTheme(
             onBackground = effectiveTextPrimary,
             surface = effectiveCard,
             onSurface = effectiveTextPrimary,
-            surfaceVariant = Color(0xFFEDEDEF),
+            surfaceVariant = Color(0xFFEDE6D6),
             onSurfaceVariant = effectiveTextSecondary,
             surfaceContainerLowest = effectiveCard,
             surfaceContainerLow = effectiveCard,
             surfaceContainer = effectiveCard,
             surfaceContainerHigh = effectiveCard,
-            surfaceContainerHighest = Color(0xFFEBEBED),
+            surfaceContainerHighest = Color(0xFFE3DAC6),
             outline = effectiveBorder,
             outlineVariant = effectiveBorder
         )
     } else {
         darkColorScheme(
-            primary = effectivePink,
-            onPrimary = neoBrutalColors.onPink,
+            primary = neoBrutalColors.buttonBg,
+            onPrimary = neoBrutalColors.onButtonBg,
             primaryContainer = effectiveYellow,
             onPrimaryContainer = neoBrutalColors.onYellow,
             secondary = effectiveCyan,
             onSecondary = neoBrutalColors.onCyan,
-            secondaryContainer = Color(0xFF22222A),
+            secondaryContainer = Color(0xFF2B2823),
             onSecondaryContainer = effectiveTextPrimary,
             tertiary = effectiveYellow,
             onTertiary = neoBrutalColors.onYellow,
@@ -296,13 +343,13 @@ fun SoniqTheme(
             onBackground = effectiveTextPrimary,
             surface = effectiveCard,
             onSurface = effectiveTextPrimary,
-            surfaceVariant = Color(0xFF1E1E26),
+            surfaceVariant = Color(0xFF26231F),
             onSurfaceVariant = effectiveTextSecondary,
             surfaceContainerLowest = effectiveBg,
             surfaceContainerLow = effectiveCard,
             surfaceContainer = effectiveCard,
-            surfaceContainerHigh = Color(0xFF1E1E26),
-            surfaceContainerHighest = Color(0xFF262630),
+            surfaceContainerHigh = Color(0xFF26231F),
+            surfaceContainerHighest = Color(0xFF312E29),
             outline = effectiveBorder,
             outlineVariant = effectiveBorder
         )
@@ -335,7 +382,7 @@ fun SoniqTheme(
     ) {
         MaterialTheme(
             colorScheme = colorScheme,
-            typography = Typography,
+            typography = typography,
             content = content
         )
     }

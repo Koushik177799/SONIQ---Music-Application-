@@ -106,7 +106,7 @@ fun SleepTimerSheet(
             ),
         contentAlignment = Alignment.BottomCenter
     ) {
-        val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        val sheetShape = RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -139,9 +139,9 @@ fun SleepTimerSheet(
                         Box(
                             modifier = Modifier
                                 .size(46.dp)
-                                .clip(RoundedCornerShape(14.dp))
+                                .clip(RoundedCornerShape(5.dp))
                                 .background(neo.yellow)
-                                .border(2.dp, neo.border, RoundedCornerShape(14.dp)),
+                                .border(2.dp, neo.border, RoundedCornerShape(5.dp)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
@@ -166,10 +166,10 @@ fun SleepTimerSheet(
                                     Spacer(modifier = Modifier.width(8.dp))
                                     NeoBrutalPillBadge(
                                         text = "ACTIVE",
-                                        backgroundColor = neo.pink,
-                                        textColor = neo.onPink,
+                                        backgroundColor = neo.buttonBg,
+                                        textColor = neo.onButtonBg,
                                         fontSize = 10,
-                                        cornerRadius = 8.dp,
+                                        cornerRadius = 4.dp,
                                         horizontalPadding = 8.dp,
                                         verticalPadding = 3.dp
                                     )
@@ -187,6 +187,7 @@ fun SleepTimerSheet(
                         onClick = onDismiss,
                         backgroundColor = neo.card,
                         size = 48.dp,
+                        cornerRadius = 5.dp,
                         modifier = Modifier.testTag("close_sleep_timer_btn")
                     ) {
                         Icon(
@@ -211,8 +212,8 @@ fun SleepTimerSheet(
                             NeoBrutalCard(
                                 modifier = Modifier.fillMaxWidth(),
                                 backgroundColor = neo.card,
-                                borderColor = neo.pink,
-                                cornerRadius = 22.dp,
+                                borderColor = neo.buttonBg,
+                                cornerRadius = 5.dp,
                                 borderWidth = 2.4.dp
                             ) {
                                 Column(
@@ -225,9 +226,9 @@ fun SleepTimerSheet(
                                         modifier = Modifier
                                             .size(54.dp)
                                             .scale(pulseScale)
-                                            .clip(CircleShape)
+                                            .clip(RoundedCornerShape(5.dp))
                                             .background(neo.yellow)
-                                            .border(2.dp, neo.border, CircleShape),
+                                            .border(2.dp, neo.border, RoundedCornerShape(5.dp)),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(

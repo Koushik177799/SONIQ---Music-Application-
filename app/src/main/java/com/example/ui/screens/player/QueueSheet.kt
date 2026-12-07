@@ -84,12 +84,13 @@ fun QueueSheet(
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     NeoBrutalPillBadge(
-                        text = "Play Queue",
+                        text = "PLAY QUEUE",
                         backgroundColor = neo.yellow,
                         textColor = neo.onYellow,
-                        fontSize = 19,
-                        horizontalPadding = 16.dp,
-                        verticalPadding = 8.dp
+                        fontSize = 18,
+                        cornerRadius = 4.dp,
+                        horizontalPadding = 14.dp,
+                        verticalPadding = 7.dp
                     )
                     Text(
                         text = "${queue.size} track${if (queue.size == 1) "" else "s"} queued",
@@ -107,13 +108,13 @@ fun QueueSheet(
                 ) {
                     if (queue.isNotEmpty()) {
                         NeoBrutalPillBadge(
-                            text = "Clear",
-                            backgroundColor = neo.pink,
-                            textColor = neo.onPink,
-                            fontSize = 13,
-                            cornerRadius = 12.dp,
-                            horizontalPadding = 14.dp,
-                            verticalPadding = 10.dp,
+                            text = "CLEAR",
+                            backgroundColor = neo.buttonBg,
+                            textColor = neo.onButtonBg,
+                            fontSize = 12,
+                            cornerRadius = 4.dp,
+                            horizontalPadding = 12.dp,
+                            verticalPadding = 9.dp,
                             modifier = Modifier.testTag("clear_queue_btn"),
                             onClick = { viewModel.clearQueue() }
                         )
@@ -122,12 +123,13 @@ fun QueueSheet(
                         onClick = onClose,
                         backgroundColor = neo.card,
                         size = 48.dp,
+                        cornerRadius = 5.dp,
                         modifier = Modifier.testTag("close_queue_btn")
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = "Close Queue",
-                            tint = neo.textPrimary,
+                            tint = neo.iconPrimary,
                             modifier = Modifier.size(22.dp)
                         )
                     }
@@ -145,7 +147,7 @@ fun QueueSheet(
                 ) {
                     NeoBrutalCard(
                         backgroundColor = neo.card,
-                        cornerRadius = 18.dp
+                        cornerRadius = 5.dp
                     ) {
                         Text(
                             text = "Your playback queue is empty",
@@ -163,7 +165,7 @@ fun QueueSheet(
                     contentPadding = PaddingValues(bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    itemsIndexed(queue) { index, track ->
+                    itemsIndexed(queue, key = { index, track -> "${index}_${track.id}" }) { index, track ->
                         val isPlayingThis = index == queueIndex
 
                         NeoBrutalCard(
@@ -171,9 +173,9 @@ fun QueueSheet(
                                 .fillMaxWidth()
                                 .testTag("queue_item_${track.id}"),
                             backgroundColor = if (isPlayingThis) neo.yellow.copy(alpha = 0.25f) else neo.card,
-                            borderColor = if (isPlayingThis) neo.pink else neo.border,
+                            borderColor = if (isPlayingThis) neo.buttonBg else neo.border,
                             shadowColor = neo.shadow,
-                            cornerRadius = 16.dp,
+                            cornerRadius = 5.dp,
                             borderWidth = if (isPlayingThis) 2.4.dp else 2.dp,
                             shadowOffsetX = 2.5.dp,
                             shadowOffsetY = 3.5.dp,
@@ -188,15 +190,15 @@ fun QueueSheet(
                                 Box(
                                     modifier = Modifier
                                         .size(50.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .border(1.8.dp, neo.border, RoundedCornerShape(10.dp)),
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .border(1.8.dp, neo.border, RoundedCornerShape(4.dp)),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     SoniqArtworkImage(
                                         artworkUri = track.coverUrl,
                                         contentDescription = track.title,
                                         modifier = Modifier.size(50.dp),
-                                        shape = RoundedCornerShape(10.dp)
+                                        shape = RoundedCornerShape(4.dp)
                                     )
                                     if (isPlayingThis && playbackState.isPlaying) {
                                         Box(
@@ -231,7 +233,7 @@ fun QueueSheet(
                                         ),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
-                                        color = if (isPlayingThis) neo.pink else neo.textPrimary
+                                        color = if (isPlayingThis) neo.buttonBg else neo.textPrimary
                                     )
                                     Text(
                                         text = track.artist,
@@ -254,7 +256,7 @@ fun QueueSheet(
                                     Icon(
                                         imageVector = if (track.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                                         contentDescription = "Favorite",
-                                        tint = if (track.isFavorite) neo.pink else neo.textSecondary,
+                                        tint = if (track.isFavorite) neo.buttonBg else neo.textSecondary,
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
