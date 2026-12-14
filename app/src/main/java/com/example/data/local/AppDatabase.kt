@@ -40,7 +40,10 @@ interface TrackDao {
     @Query("SELECT id FROM tracks WHERE isFavorite = 1")
     suspend fun getFavoriteTrackIds(): List<String>
 
-    @Query("SELECT * FROM tracks WHERE title LIKE '%' || :query || '%' OR artist LIKE '%' || :query || '%' OR album LIKE '%' || :query || '%' OR lyrics LIKE '%' || :query || '%'")
+    @Query("SELECT COUNT(*) FROM tracks")
+    suspend fun getTrackCount(): Int
+
+    @Query("SELECT * FROM tracks WHERE title LIKE '%' || :query || '%' OR artist LIKE '%' || :query || '%' OR album LIKE '%' || :query || '%' OR lyrics LIKE '%' || :query || '%' LIMIT 250")
     fun searchTracks(query: String): Flow<List<Track>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -222,7 +225,7 @@ interface ScanHistoryDao {
         IgnoredDuplicateGroupEntity::class,
         ScanHistoryEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -315,6 +318,24 @@ abstract class AppDatabase : RoomDatabase() {
                     )
                     """.trimIndent()
                 )
+            }
+        }
+
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_tracks_dateAdded` ON `tracks` (`dateAdded`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_tracks_title` ON `tracks` (`title`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_tracks_artist` ON `tracks` (`artist`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_tracks_album` ON `tracks` (`album`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_tracks_folderPath` ON `tracks` (`folderPath`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_tracks_genre` ON `tracks` (`genre`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_tracks_isFavorite_dateAdded` ON `tracks` (`isFavorite`, `dateAdded`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_tracks_isDownloaded_dateAdded` ON `tracks` (`isDownloaded`, `dateAdded`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_playlists_createdAt` ON `playlists` (`createdAt`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_listening_history_timestamp` ON `listening_history` (`timestamp`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_listening_history_trackId` ON `listening_history` (`trackId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_excluded_audio_dateDetected` ON `excluded_audio` (`dateDetected`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_excluded_audio_categoryName` ON `excluded_audio` (`categoryName`)")
             }
         }
     }

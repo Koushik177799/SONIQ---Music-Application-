@@ -1,9 +1,24 @@
 package com.example.data.model
 
+import androidx.compose.runtime.Immutable
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
-@Entity(tableName = "tracks")
+@Immutable
+@Entity(
+    tableName = "tracks",
+    indices = [
+        Index(value = ["dateAdded"]),
+        Index(value = ["title"]),
+        Index(value = ["artist"]),
+        Index(value = ["album"]),
+        Index(value = ["folderPath"]),
+        Index(value = ["genre"]),
+        Index(value = ["isFavorite", "dateAdded"]),
+        Index(value = ["isDownloaded", "dateAdded"])
+    ]
+)
 data class Track(
     @PrimaryKey val id: String,
     val title: String,
@@ -35,12 +50,14 @@ data class Track(
     val albumArtist: String = ""
 )
 
+@Immutable
 data class LyricWord(
     val word: String,
     val startOffsetMs: Long,
     val durationMs: Long
 )
 
+@Immutable
 data class LyricsLine(
     val timestampMs: Long,
     val text: String,
@@ -48,7 +65,11 @@ data class LyricsLine(
     val words: List<LyricWord>? = null
 )
 
-@Entity(tableName = "playlists")
+@Immutable
+@Entity(
+    tableName = "playlists",
+    indices = [Index(value = ["createdAt"])]
+)
 data class Playlist(
     @PrimaryKey val id: String,
     val name: String,
@@ -60,6 +81,7 @@ data class Playlist(
     val trackIdsJson: String = "[]" // Store track IDs as JSON string
 )
 
+@Immutable
 @Entity(tableName = "custom_presets")
 data class CustomEqualizerPreset(
     @PrimaryKey val id: String,
@@ -70,7 +92,14 @@ data class CustomEqualizerPreset(
     val isBuiltIn: Boolean = false
 )
 
-@Entity(tableName = "listening_history")
+@Immutable
+@Entity(
+    tableName = "listening_history",
+    indices = [
+        Index(value = ["timestamp"]),
+        Index(value = ["trackId"])
+    ]
+)
 data class ListeningHistoryItem(
     @PrimaryKey(autoGenerate = true) val historyId: Long = 0,
     val trackId: String,
@@ -103,7 +132,14 @@ enum class UserOverrideDecision(val displayName: String) {
     EXCLUDE_MANUAL("Excluded from Library")
 }
 
-@Entity(tableName = "excluded_audio")
+@Immutable
+@Entity(
+    tableName = "excluded_audio",
+    indices = [
+        Index(value = ["dateDetected"]),
+        Index(value = ["categoryName"])
+    ]
+)
 data class ExcludedAudioEntity(
     @PrimaryKey val id: String,
     val title: String,
@@ -167,6 +203,7 @@ enum class DuplicateMatchType(val displayName: String) {
     NEAR_DUPLICATE("Near Duplicate")
 }
 
+@Immutable
 data class DuplicateGroup(
     val groupId: String,
     val groupSignature: String,
@@ -178,6 +215,7 @@ data class DuplicateGroup(
     val recommendationReasons: List<String>
 )
 
+@Immutable
 data class ScanProgressState(
     val isScanning: Boolean = false,
     val phase: String = "Idle",
@@ -186,6 +224,7 @@ data class ScanProgressState(
     val totalCount: Int = 0
 )
 
+@Immutable
 data class ScanReport(
     val totalFilesScanned: Int = 0,
     val genuineMusicFound: Int = 0,
@@ -204,6 +243,7 @@ data class ScanReport(
 )
 
 // Summary Models for Local Library Grouping
+@Immutable
 data class LocalAlbum(
     val title: String,
     val artist: String,
@@ -212,6 +252,7 @@ data class LocalAlbum(
     val year: Int
 )
 
+@Immutable
 data class LocalArtist(
     val name: String,
     val trackCount: Int,
@@ -219,12 +260,14 @@ data class LocalArtist(
     val coverUrl: String
 )
 
+@Immutable
 data class LocalFolder(
     val path: String,
     val name: String,
     val trackCount: Int
 )
 
+@Immutable
 data class LocalGenre(
     val name: String,
     val trackCount: Int

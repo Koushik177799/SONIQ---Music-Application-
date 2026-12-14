@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -47,11 +48,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -97,14 +98,14 @@ fun HomeScreen(
     modifier: Modifier = Modifier
 ) {
     val neo = MaterialTheme.neoBrutal
-    val allTracks by viewModel.allTracks.collectAsState()
-    val sortedHomeTracks by viewModel.sortedHomeTracks.collectAsState()
-    val recentlyPlayedTracks by viewModel.recentlyPlayedTracks.collectAsState()
-    val favoriteTracks by viewModel.favoriteTracks.collectAsState()
-    val playerSettings by viewModel.playerSettings.collectAsState()
-    val playlists by viewModel.playlists.collectAsState()
-    val playbackState by viewModel.playbackState.collectAsState()
-    val isScanning by viewModel.isScanning.collectAsState()
+    val allTracks by viewModel.allTracks.collectAsStateWithLifecycle()
+    val sortedHomeTracks by viewModel.sortedHomeTracks.collectAsStateWithLifecycle()
+    val recentlyPlayedTracks by viewModel.recentlyPlayedTracks.collectAsStateWithLifecycle()
+    val favoriteTracks by viewModel.favoriteTracks.collectAsStateWithLifecycle()
+    val playerSettings by viewModel.playerSettings.collectAsStateWithLifecycle()
+    val playlists by viewModel.playlists.collectAsStateWithLifecycle()
+    val nowPlaying by viewModel.nowPlayingMeta.collectAsStateWithLifecycle()
+    val isScanning by viewModel.isScanning.collectAsStateWithLifecycle()
 
     var selectedCategory by remember { mutableStateOf<String?>(null) }
     var showOverflowMenu by remember { mutableStateOf(false) }
@@ -146,7 +147,7 @@ fun HomeScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         // ── KOMI Retro-Industrial Top Header Strip ─────────────────────────────
-        item {
+        item(key = "home_header", contentType = "header") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -234,11 +235,12 @@ fun HomeScreen(
                             )
                         }
 
-                        DropdownMenu(
-                            expanded = showOverflowMenu,
-                            onDismissRequest = { showOverflowMenu = false },
-                            modifier = Modifier.background(neo.card)
-                        ) {
+                        if (showOverflowMenu) {
+                            DropdownMenu(
+                                expanded = showOverflowMenu,
+                                onDismissRequest = { showOverflowMenu = false },
+                                modifier = Modifier.background(neo.card)
+                            ) {
                             DropdownMenuItem(
                                 text = {
                                     Column {
@@ -322,6 +324,7 @@ fun HomeScreen(
                                     showOverflowMenu = false
                                 }
                             )
+                            }
                         }
                     }
                 }
@@ -329,7 +332,7 @@ fun HomeScreen(
         }
 
         // ── Quick Library Filter Strip: Recent, Favourites + Moods ─────────────
-        item {
+        item(key = "home_filter_chips", contentType = "filter_row") {
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(vertical = 2.dp)
@@ -385,7 +388,7 @@ fun HomeScreen(
         }
 
         // ── Active Sort Indicator Strip ────────────────────────────────────────
-        item {
+        item(key = "home_sort_strip", contentType = "section_header") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -517,16 +520,17 @@ fun HomeScreen(
                 }
             }
         } else {
-            items(filteredTracks, key = { it.id }) { track ->
-                val isCurrent = playbackState.currentTrack?.id == track.id
+            itemsIndexed(
+                items = filteredTracks,
+                key = { _, track -> track.id },
+                contentType = { _, _ -> "track_row" }
+            ) { idx, track ->
+                val isCurrent = nowPlaying.currentTrack?.id == track.id
                 TrackItemRow(
                     track = track,
                     isCurrentTrack = isCurrent,
-                    isPlaying = isCurrent && playbackState.isPlaying,
-                    onClick = {
-                        val idx = filteredTracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
-                        viewModel.playTrackList(filteredTracks, idx)
-                    },
+                    isPlaying = isCurrent && nowPlaying.isPlaying,
+                    onClick = { viewModel.playTrackList(filteredTracks, idx) },
                     onToggleFavorite = { viewModel.toggleFavorite(track) },
                     onAddToQueue = { viewModel.addToQueue(track) },
                     onPlayNext = { viewModel.playNext(track) },

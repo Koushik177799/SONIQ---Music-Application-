@@ -9,6 +9,40 @@ import com.example.data.model.Track
  */
 object TrackSorter {
 
+    private val CASE_INSENSITIVE = String.CASE_INSENSITIVE_ORDER
+
+    private val RECENTLY_ADDED_COMPARATOR =
+        compareByDescending<Track> { it.dateAdded }
+            .thenBy(CASE_INSENSITIVE) { it.title }
+
+    private val TITLE_ASC_COMPARATOR =
+        compareBy<Track, String>(CASE_INSENSITIVE) { it.title }
+            .thenBy(CASE_INSENSITIVE) { it.artist }
+
+    private val TITLE_DESC_COMPARATOR =
+        compareByDescending<Track, String>(CASE_INSENSITIVE) { it.title }
+            .thenByDescending(CASE_INSENSITIVE) { it.artist }
+
+    private val ARTIST_ASC_COMPARATOR =
+        compareBy<Track, String>(CASE_INSENSITIVE) { it.artist }
+            .thenBy(CASE_INSENSITIVE) { it.title }
+
+    private val ARTIST_DESC_COMPARATOR =
+        compareByDescending<Track, String>(CASE_INSENSITIVE) { it.artist }
+            .thenBy(CASE_INSENSITIVE) { it.title }
+
+    private val ALBUM_ASC_COMPARATOR =
+        compareBy<Track, String>(CASE_INSENSITIVE) { it.album }
+            .thenBy(CASE_INSENSITIVE) { it.title }
+
+    private val DURATION_ASC_COMPARATOR =
+        compareBy<Track> { it.durationMs }
+            .thenBy(CASE_INSENSITIVE) { it.title }
+
+    private val DURATION_DESC_COMPARATOR =
+        compareByDescending<Track> { it.durationMs }
+            .thenBy(CASE_INSENSITIVE) { it.title }
+
     fun sortTracks(
         tracks: List<Track>,
         option: HomeSortOption,
@@ -16,14 +50,11 @@ object TrackSorter {
         customOrderIds: List<String> = emptyList(),
         ascendingOverride: Boolean? = null
     ): List<Track> {
-        val uniqueTracks = tracks.distinctBy { it.id }
-        if (uniqueTracks.isEmpty()) return emptyList()
+        if (tracks.isEmpty()) return emptyList()
+        val uniqueTracks = if (tracks.size == 1) tracks else tracks.distinctBy { it.id }
 
         val baseSorted = when (option) {
-            HomeSortOption.RECENTLY_ADDED -> uniqueTracks.sortedWith(
-                compareByDescending<Track> { it.dateAdded }
-                    .thenBy { it.title.lowercase() }
-            )
+            HomeSortOption.RECENTLY_ADDED -> uniqueTracks.sortedWith(RECENTLY_ADDED_COMPARATOR)
 
             HomeSortOption.RECENTLY_PLAYED -> {
                 val trackById = uniqueTracks.associateBy { it.id }
@@ -39,48 +70,24 @@ object TrackSorter {
 
                 val remaining = uniqueTracks
                     .filter { it.id !in seen }
-                    .sortedWith(
-                        compareByDescending<Track> { it.dateAdded }
-                            .thenBy { it.title.lowercase() }
-                    )
+                    .sortedWith(RECENTLY_ADDED_COMPARATOR)
                 ordered.addAll(remaining)
                 ordered
             }
 
-            HomeSortOption.TITLE_ASC -> uniqueTracks.sortedWith(
-                compareBy<Track> { it.title.lowercase() }
-                    .thenBy { it.artist.lowercase() }
-            )
+            HomeSortOption.TITLE_ASC -> uniqueTracks.sortedWith(TITLE_ASC_COMPARATOR)
 
-            HomeSortOption.TITLE_DESC -> uniqueTracks.sortedWith(
-                compareByDescending<Track> { it.title.lowercase() }
-                    .thenByDescending { it.artist.lowercase() }
-            )
+            HomeSortOption.TITLE_DESC -> uniqueTracks.sortedWith(TITLE_DESC_COMPARATOR)
 
-            HomeSortOption.ARTIST_ASC -> uniqueTracks.sortedWith(
-                compareBy<Track> { it.artist.lowercase() }
-                    .thenBy { it.title.lowercase() }
-            )
+            HomeSortOption.ARTIST_ASC -> uniqueTracks.sortedWith(ARTIST_ASC_COMPARATOR)
 
-            HomeSortOption.ARTIST_DESC -> uniqueTracks.sortedWith(
-                compareByDescending<Track> { it.artist.lowercase() }
-                    .thenBy { it.title.lowercase() }
-            )
+            HomeSortOption.ARTIST_DESC -> uniqueTracks.sortedWith(ARTIST_DESC_COMPARATOR)
 
-            HomeSortOption.ALBUM_ASC -> uniqueTracks.sortedWith(
-                compareBy<Track> { it.album.lowercase() }
-                    .thenBy { it.title.lowercase() }
-            )
+            HomeSortOption.ALBUM_ASC -> uniqueTracks.sortedWith(ALBUM_ASC_COMPARATOR)
 
-            HomeSortOption.DURATION_ASC -> uniqueTracks.sortedWith(
-                compareBy<Track> { it.durationMs }
-                    .thenBy { it.title.lowercase() }
-            )
+            HomeSortOption.DURATION_ASC -> uniqueTracks.sortedWith(DURATION_ASC_COMPARATOR)
 
-            HomeSortOption.DURATION_DESC -> uniqueTracks.sortedWith(
-                compareByDescending<Track> { it.durationMs }
-                    .thenBy { it.title.lowercase() }
-            )
+            HomeSortOption.DURATION_DESC -> uniqueTracks.sortedWith(DURATION_DESC_COMPARATOR)
 
             HomeSortOption.CUSTOM_ORDER -> {
                 val trackById = uniqueTracks.associateBy { it.id }
@@ -96,10 +103,7 @@ object TrackSorter {
 
                 val remaining = uniqueTracks
                     .filter { it.id !in seen }
-                    .sortedWith(
-                        compareByDescending<Track> { it.dateAdded }
-                            .thenBy { it.title.lowercase() }
-                    )
+                    .sortedWith(RECENTLY_ADDED_COMPARATOR)
                 ordered.addAll(remaining)
                 ordered
             }
@@ -126,7 +130,7 @@ object TrackSorter {
         currentTracks: List<Track>
     ): List<String> {
         val uniqueTracks = currentTracks.distinctBy { it.id }
-        val validIds = uniqueTracks.mapTo(HashSet()) { it.id }
+        val validIds = uniqueTracks.mapTo(HashSet(uniqueTracks.size)) { it.id }
         val result = ArrayList<String>(uniqueTracks.size)
         val seen = HashSet<String>(uniqueTracks.size)
 
@@ -138,10 +142,7 @@ object TrackSorter {
 
         val defaultRemaining = uniqueTracks
             .filter { it.id !in seen }
-            .sortedWith(
-                compareByDescending<Track> { it.dateAdded }
-                    .thenBy { it.title.lowercase() }
-            )
+            .sortedWith(RECENTLY_ADDED_COMPARATOR)
         for (track in defaultRemaining) {
             if (seen.add(track.id)) {
                 result.add(track.id)

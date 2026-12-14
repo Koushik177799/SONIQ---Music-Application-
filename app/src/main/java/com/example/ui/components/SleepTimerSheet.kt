@@ -44,11 +44,11 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,6 +59,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.model.AnimationPerformanceMode
+import com.example.ui.theme.LocalAnimationPerformanceMode
 import com.example.ui.theme.neoBrutal
 import com.example.ui.viewmodel.SoniqViewModel
 import java.util.Locale
@@ -75,24 +77,28 @@ fun SleepTimerSheet(
     BackHandler { onDismiss() }
 
     val neo = MaterialTheme.neoBrutal
-    val playbackState by viewModel.playbackState.collectAsState()
+    val animMode = LocalAnimationPerformanceMode.current
+    val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
     val isTimerActive = playbackState.sleepTimerRemainingSeconds > 0
     val isEndOfTrack = playbackState.isSleepTimerEndOfTrack
     val currentTrack = playbackState.currentTrack
 
     var customMinutes by remember { mutableIntStateOf(20) }
-    val presetDurations = listOf(5, 10, 15, 30, 45, 60, 90)
+    val presetDurations = remember { listOf(5, 10, 15, 30, 45, 60, 90) }
 
-    val infiniteTransition = rememberInfiniteTransition(label = "sleep_glow")
-    val pulseScale by infiniteTransition.animateFloat(
-        initialValue = 0.95f,
-        targetValue = 1.05f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2400, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulseScale"
-    )
+    val pulseScale = if (isTimerActive && animMode == AnimationPerformanceMode.FULL) {
+        val infiniteTransition = rememberInfiniteTransition(label = "sleep_glow")
+        val animScale by infiniteTransition.animateFloat(
+            initialValue = 0.95f,
+            targetValue = 1.05f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(2400, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "pulseScale"
+        )
+        animScale
+    } else 1f
 
     // Modal Background Scrim
     Box(

@@ -5,6 +5,12 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,6 +20,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,8 +30,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -32,9 +39,11 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.BatterySaver
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.DisplaySettings
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.LightMode
@@ -43,7 +52,8 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PrivacyTip
-import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -63,7 +73,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -78,12 +88,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.model.AnimationPerformanceMode
 import com.example.data.model.ArtworkStyle
 import com.example.data.model.LyricsAlignment
 import com.example.data.model.LyricsFontWeight
 import com.example.data.model.LyricsHighlightColor
 import com.example.data.model.NavTabId
 import com.example.data.model.PlayerLayout
+import com.example.data.model.RefreshRateOption
 import com.example.data.model.UiInterfaceStyle
 import com.example.data.model.UpdateCheckState
 import com.example.ui.components.NeoBrutalCard
@@ -93,6 +106,7 @@ import com.example.ui.components.NeoBrutalPillBadge
 import com.example.ui.theme.AccentColorTheme
 import com.example.ui.theme.AppTypographyOption
 import com.example.ui.theme.BackgroundThemeMode
+import com.example.ui.theme.LocalAnimationPerformanceMode
 import com.example.ui.theme.SoniqThemeEngine
 import com.example.ui.theme.ThemePaletteOption
 import com.example.ui.theme.neoBrutal
@@ -100,6 +114,8 @@ import com.example.ui.viewmodel.MainNavDestination
 import com.example.ui.viewmodel.SoniqSubScreen
 import com.example.ui.viewmodel.SoniqViewModel
 import com.example.util.AppIconVariant
+import java.util.Locale
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -108,12 +124,20 @@ fun SettingsScreen(
     modifier: Modifier = Modifier
 ) {
     val neo = MaterialTheme.neoBrutal
-    val settings by viewModel.playerSettings.collectAsState()
-    val updateState by viewModel.updateState.collectAsState()
-    val isScanning by viewModel.isScanning.collectAsState()
-    val duplicateGroups by viewModel.duplicateGroups.collectAsState()
-    val excludedFiles by viewModel.excludedAudioFiles.collectAsState()
+    val animMode = LocalAnimationPerformanceMode.current
+    val settings by viewModel.playerSettings.collectAsStateWithLifecycle()
+    val updateState by viewModel.updateState.collectAsStateWithLifecycle()
+    val isScanning by viewModel.isScanning.collectAsStateWithLifecycle()
+    val latestScanReport by viewModel.latestScanReport.collectAsStateWithLifecycle()
+    val excludedFiles by viewModel.excludedAudioFiles.collectAsStateWithLifecycle()
+    val displayState by viewModel.displayRefreshRateState.collectAsStateWithLifecycle()
+    val perfMetrics by viewModel.performanceMetrics.collectAsStateWithLifecycle()
     val context = LocalContext.current
+
+    // Refresh live performance telemetry once when opening Settings
+    LaunchedEffect(Unit) {
+        viewModel.refreshPerformanceMetrics()
+    }
 
     val folderPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree()
@@ -140,29 +164,31 @@ fun SettingsScreen(
     var bugTextInput by remember { mutableStateOf("") }
     var showPrivacyDialog by remember { mutableStateOf(false) }
 
-    Column(
+    val duplicatesCount = latestScanReport?.duplicatesDetected ?: 0
+
+    LazyColumn(
         modifier = modifier
             .fillMaxSize()
             .statusBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp)
-            .testTag("settings_screen")
+            .testTag("settings_screen"),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 180.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Spacer(modifier = Modifier.height(12.dp))
+        item(key = "settings_header_and_mode", contentType = "appearance_header") {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                // ── Top KOMI Red "SETTINGS" Header Badge ─────────────────────────────
+                NeoBrutalPillBadge(
+                    text = "SETTINGS",
+                    backgroundColor = neo.buttonBg,
+                    textColor = neo.onButtonBg,
+                    fontSize = 19,
+                    cornerRadius = 4.dp,
+                    horizontalPadding = 16.dp,
+                    verticalPadding = 8.dp,
+                    modifier = Modifier.testTag("settings_title_badge")
+                )
 
-        // ── Top KOMI Red "SETTINGS" Header Badge ─────────────────────────────
-        NeoBrutalPillBadge(
-            text = "SETTINGS",
-            backgroundColor = neo.buttonBg,
-            textColor = neo.onButtonBg,
-            fontSize = 19,
-            cornerRadius = 4.dp,
-            horizontalPadding = 16.dp,
-            verticalPadding = 8.dp,
-            modifier = Modifier.testTag("settings_title_badge")
-        )
-
-        Spacer(modifier = Modifier.height(18.dp))
+                Spacer(modifier = Modifier.height(16.dp))
 
         // ── APPEARANCE Section Header ─────────────────────────────────────────
         Text(
@@ -272,14 +298,15 @@ fun SettingsScreen(
                 }
             }
         }
+            }
+        }
 
-        Spacer(modifier = Modifier.height(12.dp))
-
-        // ── Theme Palette, Typography & Color Customization Card ───────────────
-        NeoBrutalCard(
-            modifier = Modifier.fillMaxWidth(),
-            cornerRadius = 5.dp
-        ) {
+        item(key = "settings_theme_palette", contentType = "palette_card") {
+            // ── Theme Palette, Typography & Color Customization Card ───────────────
+            NeoBrutalCard(
+                modifier = Modifier.fillMaxWidth(),
+                cornerRadius = 5.dp
+            ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier
@@ -392,17 +419,17 @@ fun SettingsScreen(
                 }
             }
         }
+        }
 
-        Spacer(modifier = Modifier.height(12.dp))
-
-        // ── Live Theme Preview Card ───────────────────────────────────────────
-        NeoBrutalCard(
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("settings_live_theme_preview"),
-            backgroundColor = neo.background,
-            cornerRadius = 5.dp
-        ) {
+        item(key = "settings_live_preview", contentType = "preview_card") {
+            // ── Live Theme Preview Card ───────────────────────────────────────────
+            NeoBrutalCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_live_theme_preview"),
+                backgroundColor = neo.background,
+                cornerRadius = 5.dp
+            ) {
             Column(modifier = Modifier.padding(14.dp)) {
                 Text(
                     text = "LIVE THEME PREVIEW",
@@ -485,53 +512,57 @@ fun SettingsScreen(
                 }
             }
         }
+        }
 
-        Spacer(modifier = Modifier.height(12.dp))
-
-        // ── Lyrics Card with Indicator Swatch & Auto-Display Lyrics Toggle ───────
-        NeoBrutalCard(
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("settings_lyrics_card"),
-            cornerRadius = 5.dp,
-            onClick = { expandLyricsCard = !expandLyricsCard }
-        ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Lyrics,
-                        contentDescription = null,
-                        tint = neo.iconPrimary,
-                        modifier = Modifier.size(24.dp)
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Lyrics",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                            color = neo.textPrimary
+        item(key = "settings_lyrics", contentType = "lyrics_card") {
+            // ── Lyrics Card with Indicator Swatch & Auto-Display Lyrics Toggle ───────
+            NeoBrutalCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_lyrics_card"),
+                cornerRadius = 5.dp,
+                onClick = { expandLyricsCard = !expandLyricsCard }
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Lyrics,
+                            contentDescription = null,
+                            tint = neo.iconPrimary,
+                            modifier = Modifier.size(24.dp)
                         )
-                        Text(
-                            text = "Highlight • ${settings.lyricsSettings.highlightColor.displayName}${if (settings.lyricsSettings.autoDisplayLyrics) " • Auto-show verified" else ""}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = neo.textSecondary
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Lyrics",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                color = neo.textPrimary
+                            )
+                            Text(
+                                text = "Highlight • ${settings.lyricsSettings.highlightColor.displayName}${if (settings.lyricsSettings.autoDisplayLyrics) " • Auto-show verified" else ""}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = neo.textSecondary
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(Color(settings.lyricsSettings.highlightColor.colorHex))
+                                .border(2.dp, neo.border, RoundedCornerShape(4.dp))
                         )
                     }
-                    Box(
-                        modifier = Modifier
-                            .size(24.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(Color(settings.lyricsSettings.highlightColor.colorHex))
-                            .border(2.dp, neo.border, RoundedCornerShape(4.dp))
-                    )
-                }
 
-                AnimatedVisibility(visible = expandLyricsCard) {
+                    AnimatedVisibility(
+                        visible = expandLyricsCard,
+                        enter = if (animMode == AnimationPerformanceMode.DISABLED_NON_ESSENTIAL) EnterTransition.None else fadeIn() + expandVertically(),
+                        exit = if (animMode == AnimationPerformanceMode.DISABLED_NON_ESSENTIAL) ExitTransition.None else fadeOut() + shrinkVertically()
+                    ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -643,14 +674,282 @@ fun SettingsScreen(
                 }
             }
         }
+        }
 
-        Spacer(modifier = Modifier.height(14.dp))
+        // ── DISPLAY → REFRESH RATE ────────────────────────────────────────────
+        item(key = "settings_display_refresh_rate", contentType = "display_refresh_rate") {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp)
+                    .testTag("settings_display_section")
+            ) {
+                SettingsNeoSectionLabel("DISPLAY")
 
-        // ── Navigation Tabs Card + Yellow "CUSTOMIZE TABS" Button ───────────────
-        NeoBrutalCard(
-            modifier = Modifier.fillMaxWidth(),
-            cornerRadius = 5.dp
-        ) {
+                NeoBrutalCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_refresh_rate_card"),
+                    cornerRadius = 5.dp
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f).padding(end = 8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.DisplaySettings,
+                                    contentDescription = null,
+                                    tint = neo.iconPrimary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column {
+                                    Text(
+                                        text = "Refresh Rate",
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                        color = neo.textPrimary
+                                    )
+                                    Text(
+                                        text = "Max detected: ${displayState.maxSupportedRefreshRateHz.roundToInt()} Hz • Selected: ${settings.preferredRefreshRate.displayName}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = neo.textSecondary
+                                    )
+                                }
+                            }
+
+                            NeoBrutalPillBadge(
+                                text = "${displayState.activeRefreshRateHz.roundToInt()} Hz LIVE",
+                                backgroundColor = neo.cyan,
+                                textColor = neo.onCyan,
+                                fontSize = 11,
+                                cornerRadius = 4.dp,
+                                horizontalPadding = 8.dp,
+                                verticalPadding = 5.dp,
+                                modifier = Modifier.testTag("refresh_rate_active_badge")
+                            )
+                        }
+
+                        if (displayState.isBatterySaverActive) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(neo.yellow.copy(alpha = 0.25f))
+                                    .border(1.5.dp, neo.border, RoundedCornerShape(4.dp))
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.BatterySaver,
+                                    contentDescription = null,
+                                    tint = neo.iconPrimary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Battery Saver is active — Android may cap the display at 60 Hz.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = neo.textPrimary
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            displayState.supportedOptions.forEach { option ->
+                                val isSelected = settings.preferredRefreshRate == option
+                                NeoBrutalFilterChip(
+                                    label = if (option == RefreshRateOption.AUTO) "Auto (System Default)" else option.shortLabel,
+                                    isSelected = isSelected,
+                                    selectedBackgroundColor = if (option == RefreshRateOption.AUTO) neo.yellow else neo.buttonBg,
+                                    selectedTextColor = if (option == RefreshRateOption.AUTO) neo.onYellow else neo.onButtonBg,
+                                    onClick = { viewModel.setPreferredRefreshRate(option) },
+                                    modifier = Modifier.testTag("refresh_rate_option_${option.name.lowercase()}")
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = "Requests your preferred frame rate using Android Display APIs. Final refresh rate is governed by display hardware, Android OS, OEM policies, and Battery Saver.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = neo.textSecondary
+                        )
+                    }
+                }
+            }
+        }
+
+        // ── PERFORMANCE → ANIMATIONS & REAL-TIME FRAME MONITOR ────────────────
+        item(key = "settings_performance_animations", contentType = "performance_card") {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp)
+                    .testTag("settings_performance_section")
+            ) {
+                SettingsNeoSectionLabel("PERFORMANCE")
+
+                NeoBrutalCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_animation_mode_card"),
+                    cornerRadius = 5.dp
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.Speed,
+                                contentDescription = null,
+                                tint = neo.iconPrimary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Animations",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                    color = neo.textPrimary
+                                )
+                                Text(
+                                    text = settings.animationPerformanceMode.subtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = neo.textSecondary
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            AnimationPerformanceMode.entries.forEach { mode ->
+                                val isSel = settings.animationPerformanceMode == mode
+                                NeoBrutalFilterChip(
+                                    label = mode.displayName,
+                                    isSelected = isSel,
+                                    selectedBackgroundColor = neo.buttonBg,
+                                    selectedTextColor = neo.onButtonBg,
+                                    onClick = { viewModel.setAnimationPerformanceMode(mode) },
+                                    modifier = Modifier.testTag("anim_mode_${mode.name.lowercase()}")
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(14.dp))
+                        HorizontalDivider(thickness = 1.5.dp, color = neo.border)
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "LIVE FRAME & MEMORY MONITOR",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.ExtraBold,
+                                    letterSpacing = 0.6.sp
+                                ),
+                                color = neo.sectionHeaderAccent
+                            )
+                            NeoBrutalCard(
+                                modifier = Modifier.testTag("perf_refresh_btn"),
+                                backgroundColor = neo.yellow,
+                                cornerRadius = 4.dp,
+                                shadowOffsetX = 1.5.dp,
+                                shadowOffsetY = 2.dp,
+                                onClick = { viewModel.refreshPerformanceMetrics() }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Refresh,
+                                        contentDescription = "Refresh Metrics",
+                                        tint = neo.onYellow,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = "REFRESH",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                        color = neo.onYellow
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_perf_monitor_card"),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            PerfStatTile(
+                                label = "FRAME AVG / P95",
+                                value = if (perfMetrics.totalFramesMeasured > 0) {
+                                    String.format(Locale.US, "%.1f / %.1f ms", perfMetrics.avgFrameTimeMs, perfMetrics.p95FrameTimeMs)
+                                } else {
+                                    "Budget ${String.format(Locale.US, "%.1f", perfMetrics.frameBudgetMs)}ms"
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                            PerfStatTile(
+                                label = "JANK",
+                                value = String.format(Locale.US, "%.1f%% (%d)", perfMetrics.jankPercentage, perfMetrics.jankyFramesCount),
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            PerfStatTile(
+                                label = "HEAP MEMORY",
+                                value = "${perfMetrics.usedHeapMb} / ${perfMetrics.maxHeapMb} MB",
+                                modifier = Modifier.weight(1f)
+                            )
+                            PerfStatTile(
+                                label = "DB QUERY AVG",
+                                value = if (perfMetrics.dbQueriesMeasured > 0) {
+                                    String.format(Locale.US, "%.2f ms (%d)", perfMetrics.avgDbQueryMs, perfMetrics.dbQueriesMeasured)
+                                } else {
+                                    "Indexed Ready"
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item(key = "settings_nav_tabs", contentType = "nav_tabs_card") {
+            // ── Navigation Tabs Card + Yellow "CUSTOMIZE TABS" Button ───────────────
+            NeoBrutalCard(
+                modifier = Modifier.fillMaxWidth(),
+                cornerRadius = 5.dp
+            ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier
@@ -711,13 +1010,14 @@ fun SettingsScreen(
                 }
             }
         }
+        }
 
-        Spacer(modifier = Modifier.height(20.dp))
+        item(key = "settings_library_scanner", contentType = "library_scanner_card") {
+            Column(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                // ── LIBRARY & SMART MUSIC SCANNER ──────────────────────────────────────
+                SettingsNeoSectionLabel("LIBRARY & SCANNER")
 
-        // ── LIBRARY & SMART MUSIC SCANNER ──────────────────────────────────────
-        SettingsNeoSectionLabel("LIBRARY & SCANNER")
-
-        NeoBrutalCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 5.dp) {
+                NeoBrutalCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 5.dp) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 NeoBrutalCard(
                     modifier = Modifier
@@ -768,7 +1068,7 @@ fun SettingsScreen(
                     ) {
                         Column(modifier = Modifier.padding(12.dp)) {
                             Text("Duplicates", fontWeight = FontWeight.ExtraBold, color = neo.textPrimary, fontSize = 14.sp)
-                            Text("${duplicateGroups.size} group(s)", style = MaterialTheme.typography.labelSmall, color = neo.buttonBg, fontWeight = FontWeight.Bold)
+                            Text("$duplicatesCount detected", style = MaterialTheme.typography.labelSmall, color = neo.buttonBg, fontWeight = FontWeight.Bold)
                         }
                     }
 
@@ -868,17 +1168,19 @@ fun SettingsScreen(
                 }
             }
         }
+            }
+        }
 
-        Spacer(modifier = Modifier.height(20.dp))
+        item(key = "settings_audio_eq", contentType = "audio_eq_card") {
+            Column(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                // ── AUDIO ENGINE & EQUALIZER ───────────────────────────────────────────
+                SettingsNeoSectionLabel("AUDIO ENGINE & EQUALIZER")
 
-        // ── AUDIO ENGINE & EQUALIZER ───────────────────────────────────────────
-        SettingsNeoSectionLabel("AUDIO ENGINE & EQUALIZER")
-
-        NeoBrutalCard(
-            modifier = Modifier.fillMaxWidth(),
-            cornerRadius = 5.dp,
-            onClick = { viewModel.navigateTo(MainNavDestination.EQUALIZER) }
-        ) {
+                NeoBrutalCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    cornerRadius = 5.dp,
+                    onClick = { viewModel.navigateTo(MainNavDestination.EQUALIZER) }
+                ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -948,13 +1250,15 @@ fun SettingsScreen(
                 )
             }
         }
+            }
+        }
 
-        Spacer(modifier = Modifier.height(20.dp))
+        item(key = "settings_player_icons", contentType = "player_icons_card") {
+            Column(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                // ── PLAYER EXPERIENCE & APP ICONS ──────────────────────────────────────
+                SettingsNeoSectionLabel("PLAYER & APP ICONS")
 
-        // ── PLAYER EXPERIENCE & APP ICONS ──────────────────────────────────────
-        SettingsNeoSectionLabel("PLAYER & APP ICONS")
-
-        NeoBrutalCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 5.dp) {
+                NeoBrutalCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 5.dp) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text("Default Player View", fontWeight = FontWeight.Bold, color = neo.textPrimary, fontSize = 14.sp)
                 Spacer(modifier = Modifier.height(8.dp))
@@ -1030,13 +1334,15 @@ fun SettingsScreen(
                 }
             }
         }
+            }
+        }
 
-        Spacer(modifier = Modifier.height(20.dp))
+        item(key = "settings_updates_developer", contentType = "updates_dev_card") {
+            Column(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                // ── UPDATES & DEVELOPER INFORMATION ────────────────────────────────────
+                SettingsNeoSectionLabel("UPDATES & DEVELOPER")
 
-        // ── UPDATES & DEVELOPER INFORMATION ────────────────────────────────────
-        SettingsNeoSectionLabel("UPDATES & DEVELOPER")
-
-        NeoBrutalCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 5.dp) {
+                NeoBrutalCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 5.dp) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1187,8 +1493,8 @@ fun SettingsScreen(
                 }
             }
         }
-
-        Spacer(modifier = Modifier.height(170.dp))
+            }
+        }
     }
 
     // ── Customize Navigation Tabs Dialog ───────────────────────────────────────
@@ -1696,6 +2002,42 @@ private fun SettingSwitchRow(
                 uncheckedThumbColor = neo.textSecondary,
                 uncheckedTrackColor = neo.background
             )
+        )
+    }
+}
+
+@Composable
+private fun PerfStatTile(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier
+) {
+    val neo = MaterialTheme.neoBrutal
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(4.dp))
+            .background(neo.background)
+            .border(1.5.dp, neo.border, RoundedCornerShape(4.dp))
+            .padding(horizontal = 10.dp, vertical = 8.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 9.5.sp,
+                letterSpacing = 0.5.sp
+            ),
+            color = neo.textSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(modifier = Modifier.height(3.dp))
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.ExtraBold),
+            color = neo.textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

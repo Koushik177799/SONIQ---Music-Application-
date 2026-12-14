@@ -2,6 +2,7 @@ package com.example.data.repository
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.example.data.model.AnimationPerformanceMode
 import com.example.data.model.ArtworkStyle
 import com.example.data.model.CustomAppIcon
 import com.example.data.model.EqualizerBandsMode
@@ -15,6 +16,7 @@ import com.example.data.model.NavTabId
 import com.example.data.model.NavigationBarStyle
 import com.example.data.model.PlayerLayout
 import com.example.data.model.PlayerSettings
+import com.example.data.model.RefreshRateOption
 import com.example.data.model.SmartScannerSettings
 import com.example.data.model.UiInterfaceStyle
 import com.example.data.model.VisualizerType
@@ -193,6 +195,22 @@ class SettingsRepository(context: Context) {
                     .distinct()
             } else emptyList()
 
+            val preferredRefreshRate = try {
+                RefreshRateOption.valueOf(json.optString("preferredRefreshRate", RefreshRateOption.AUTO.name))
+            } catch (_: Exception) { RefreshRateOption.AUTO }
+
+            val isAnimationsEnabledFlag = json.optBoolean("isAnimationsEnabled", true)
+            val animationPerformanceMode = try {
+                val raw = json.optString("animationPerformanceMode", "")
+                if (raw.isNotBlank()) {
+                    AnimationPerformanceMode.valueOf(raw)
+                } else {
+                    if (isAnimationsEnabledFlag) AnimationPerformanceMode.FULL else AnimationPerformanceMode.DISABLED_NON_ESSENTIAL
+                }
+            } catch (_: Exception) {
+                if (isAnimationsEnabledFlag) AnimationPerformanceMode.FULL else AnimationPerformanceMode.DISABLED_NON_ESSENTIAL
+            }
+
             PlayerSettings(
                 uiInterfaceStyle = uiInterfaceStyle,
                 themePalette = themePalette,
@@ -226,13 +244,15 @@ class SettingsRepository(context: Context) {
                 glassTransparency = json.optDouble("glassTransparency", 0.25).toFloat(),
                 blurIntensity = json.optDouble("blurIntensity", 25.0).toFloat(),
                 animationIntensity = json.optDouble("animationIntensity", 1.0).toFloat(),
-                isAnimationsEnabled = json.optBoolean("isAnimationsEnabled", true),
+                isAnimationsEnabled = animationPerformanceMode != AnimationPerformanceMode.DISABLED_NON_ESSENTIAL,
                 isGradientBgEnabled = json.optBoolean("isGradientBgEnabled", true),
                 isBlurredBackgroundEnabled = json.optBoolean("isBlurredBackgroundEnabled", true),
                 smartScannerSettings = smartScannerSettings,
                 homeSortOption = homeSortOption,
                 homeSortAscending = json.optBoolean("homeSortAscending", false),
-                customSongOrderIds = customSongOrderIds
+                customSongOrderIds = customSongOrderIds,
+                preferredRefreshRate = preferredRefreshRate,
+                animationPerformanceMode = animationPerformanceMode
             )
         } catch (_: Exception) {
             PlayerSettings()
@@ -315,6 +335,8 @@ class SettingsRepository(context: Context) {
                 put("homeSortOption", settings.homeSortOption.name)
                 put("homeSortAscending", settings.homeSortAscending)
                 put("customSongOrderIds", JSONArray(settings.customSongOrderIds.distinct()))
+                put("preferredRefreshRate", settings.preferredRefreshRate.name)
+                put("animationPerformanceMode", settings.animationPerformanceMode.name)
             }
 
             prefs.edit().putString(KEY_SETTINGS_JSON, json.toString()).apply()

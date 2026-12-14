@@ -1,9 +1,25 @@
 package com.example.data.model
 
+import androidx.compose.runtime.Immutable
 import com.example.ui.theme.AccentColorTheme
 import com.example.ui.theme.AppTypographyOption
 import com.example.ui.theme.BackgroundThemeMode
 import com.example.ui.theme.ThemePaletteOption
+
+enum class RefreshRateOption(val targetHz: Int, val displayName: String, val shortLabel: String) {
+    AUTO(0, "Auto (System Default)", "Auto"),
+    HZ_30(30, "30 Hz", "30 Hz"),
+    HZ_60(60, "60 Hz", "60 Hz"),
+    HZ_90(90, "90 Hz", "90 Hz"),
+    HZ_120(120, "120 Hz", "120 Hz"),
+    HZ_144(144, "144 Hz", "144 Hz")
+}
+
+enum class AnimationPerformanceMode(val displayName: String, val subtitle: String) {
+    FULL("Full Animations", "Smooth transitions, vinyl spin & lyric motion"),
+    REDUCED("Reduced Animations", "Short crisp transitions, minimal GPU work"),
+    DISABLED_NON_ESSENTIAL("Disable Non-essential", "Instant transitions & maximum battery/FPS")
+}
 
 enum class LyricsFontWeight(val displayName: String) {
     EXTRA_LIGHT("Extra Light"),
@@ -32,6 +48,7 @@ enum class LyricsHighlightColor(val displayName: String, val colorHex: Long) {
     PURE_WHITE("Ink Black", 0xFF111111)
 }
 
+@Immutable
 data class LyricsCustomizationSettings(
     val fontWeight: LyricsFontWeight = LyricsFontWeight.BOLD,
     val fontSizeSp: Float = 24f,
@@ -146,6 +163,7 @@ data class LibraryQualityFilter(
                 minBitDepth > 0
 }
 
+@Immutable
 data class SmartScannerSettings(
     val isSmartScannerEnabled: Boolean = true,
     val scanMusicOnly: Boolean = true,
@@ -177,6 +195,7 @@ enum class HomeSortOption(val displayName: String) {
     CUSTOM_ORDER("Custom Order")
 }
 
+@Immutable
 data class PlayerSettings(
     val uiInterfaceStyle: UiInterfaceStyle = UiInterfaceStyle.IOS_26,
     val themePalette: ThemePaletteOption = ThemePaletteOption.KOMI_INDUSTRIAL,
@@ -218,7 +237,9 @@ data class PlayerSettings(
     val smartScannerSettings: SmartScannerSettings = SmartScannerSettings(),
     val homeSortOption: HomeSortOption = HomeSortOption.RECENTLY_ADDED,
     val homeSortAscending: Boolean = false,
-    val customSongOrderIds: List<String> = emptyList()
+    val customSongOrderIds: List<String> = emptyList(),
+    val preferredRefreshRate: RefreshRateOption = RefreshRateOption.AUTO,
+    val animationPerformanceMode: AnimationPerformanceMode = AnimationPerformanceMode.FULL
 )
 
 data class ListeningStatistics(

@@ -31,8 +31,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,9 +59,9 @@ fun QueueSheet(
     BackHandler { onClose() }
 
     val neo = MaterialTheme.neoBrutal
-    val queue: List<Track> by viewModel.queue.collectAsState()
-    val queueIndex by viewModel.queueIndex.collectAsState()
-    val playbackState by viewModel.playbackState.collectAsState()
+    val queue: List<Track> by viewModel.queue.collectAsStateWithLifecycle()
+    val queueIndex by viewModel.queueIndex.collectAsStateWithLifecycle()
+    val nowPlaying by viewModel.nowPlayingMeta.collectAsStateWithLifecycle()
 
     Box(
         modifier = modifier
@@ -165,7 +165,11 @@ fun QueueSheet(
                     contentPadding = PaddingValues(bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    itemsIndexed(queue, key = { index, track -> "${index}_${track.id}" }) { index, track ->
+                    itemsIndexed(
+                        items = queue,
+                        key = { index, track -> "${index}_${track.id}" },
+                        contentType = { _, _ -> "queue_row" }
+                    ) { index, track ->
                         val isPlayingThis = index == queueIndex
 
                         NeoBrutalCard(
@@ -198,9 +202,10 @@ fun QueueSheet(
                                         artworkUri = track.coverUrl,
                                         contentDescription = track.title,
                                         modifier = Modifier.size(50.dp),
-                                        shape = RoundedCornerShape(4.dp)
+                                        shape = RoundedCornerShape(4.dp),
+                                        targetSizePx = 144
                                     )
-                                    if (isPlayingThis && playbackState.isPlaying) {
+                                    if (isPlayingThis && nowPlaying.isPlaying) {
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxSize()

@@ -30,6 +30,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -70,11 +71,11 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -103,6 +104,7 @@ import com.example.ui.components.NeoBrutalPillBadge
 import com.example.ui.components.SoniqArtworkImage
 import com.example.ui.components.TrackItemRow
 import com.example.ui.theme.neoBrutal
+import com.example.ui.viewmodel.NowPlayingMeta
 import com.example.ui.viewmodel.SoniqSubScreen
 import com.example.ui.viewmodel.SoniqViewModel
 
@@ -132,20 +134,21 @@ fun LibraryScreen(
     modifier: Modifier = Modifier
 ) {
     val neo = MaterialTheme.neoBrutal
-    val allTracks by viewModel.allTracks.collectAsState()
-    val filteredAllTracks by viewModel.filteredAllTracks.collectAsState()
-    val qualityFilter by viewModel.libraryQualityFilter.collectAsState()
-    val duplicateGroups by viewModel.duplicateGroups.collectAsState()
-    val excludedFiles by viewModel.excludedAudioFiles.collectAsState()
-    val favorites by viewModel.favoriteTracks.collectAsState()
-    val recentlyPlayedTracks by viewModel.recentlyPlayedTracks.collectAsState()
-    val downloadedTracks by viewModel.downloadedTracks.collectAsState()
-    val albums by viewModel.albums.collectAsState()
-    val artists by viewModel.artists.collectAsState()
-    val folders by viewModel.folders.collectAsState()
-    val genres by viewModel.genres.collectAsState()
-    val playlists by viewModel.playlists.collectAsState()
-    val playbackState by viewModel.playbackState.collectAsState()
+    val allTracks by viewModel.allTracks.collectAsStateWithLifecycle()
+    val filteredAllTracks by viewModel.filteredAllTracks.collectAsStateWithLifecycle()
+    val qualityFilter by viewModel.libraryQualityFilter.collectAsStateWithLifecycle()
+    val latestScanReport by viewModel.latestScanReport.collectAsStateWithLifecycle()
+    val excludedFiles by viewModel.excludedAudioFiles.collectAsStateWithLifecycle()
+    val favorites by viewModel.favoriteTracks.collectAsStateWithLifecycle()
+    val recentlyPlayedTracks by viewModel.recentlyPlayedTracks.collectAsStateWithLifecycle()
+    val downloadedTracks by viewModel.downloadedTracks.collectAsStateWithLifecycle()
+    val albums by viewModel.albums.collectAsStateWithLifecycle()
+    val artists by viewModel.artists.collectAsStateWithLifecycle()
+    val folders by viewModel.folders.collectAsStateWithLifecycle()
+    val genres by viewModel.genres.collectAsStateWithLifecycle()
+    val playlists by viewModel.playlists.collectAsStateWithLifecycle()
+    val nowPlaying by viewModel.nowPlayingMeta.collectAsStateWithLifecycle()
+    val duplicatesBadgeCount = latestScanReport?.duplicatesDetected ?: 0
 
     var activeSection by remember { mutableStateOf(LibraryBrowseSection.PLAYLISTS) }
     var drilledAlbum by remember { mutableStateOf<LocalAlbum?>(null) }
@@ -289,23 +292,25 @@ fun LibraryScreen(
                                 tint = neo.iconPrimary
                             )
                         }
-                        DropdownMenu(
-                            expanded = showSortMenu,
-                            onDismissRequest = { showSortMenu = false },
-                            modifier = Modifier.background(neo.card)
-                        ) {
-                            SortOption.entries.forEach { option ->
-                                DropdownMenuItem(
-                                    text = { Text(option.displayName, fontWeight = FontWeight.SemiBold, color = neo.textPrimary) },
-                                    onClick = {
-                                        sortOption = option
-                                        sortAscending = when (option) {
-                                            SortOption.DURATION, SortOption.DATE_ADDED -> false
-                                            else -> true
+                        if (showSortMenu) {
+                            DropdownMenu(
+                                expanded = showSortMenu,
+                                onDismissRequest = { showSortMenu = false },
+                                modifier = Modifier.background(neo.card)
+                            ) {
+                                SortOption.entries.forEach { option ->
+                                    DropdownMenuItem(
+                                        text = { Text(option.displayName, fontWeight = FontWeight.SemiBold, color = neo.textPrimary) },
+                                        onClick = {
+                                            sortOption = option
+                                            sortAscending = when (option) {
+                                                SortOption.DURATION, SortOption.DATE_ADDED -> false
+                                                else -> true
+                                            }
+                                            showSortMenu = false
                                         }
-                                        showSortMenu = false
-                                    }
-                                )
+                                    )
+                                }
                             }
                         }
                     }
@@ -367,7 +372,7 @@ fun LibraryScreen(
                     coverUrl = album.coverUrl,
                     tracks = albumTracks,
                     viewModel = viewModel,
-                    playbackState = playbackState,
+                    nowPlaying = nowPlaying,
                     onEditArtwork = { editingArtworkTrack = it },
                     onAddToPlaylist = { addToPlaylistTrack = it }
                 )
@@ -384,7 +389,7 @@ fun LibraryScreen(
                     coverUrl = artist.coverUrl,
                     tracks = artistTracks,
                     viewModel = viewModel,
-                    playbackState = playbackState,
+                    nowPlaying = nowPlaying,
                     onEditArtwork = { editingArtworkTrack = it },
                     onAddToPlaylist = { addToPlaylistTrack = it }
                 )
@@ -401,7 +406,7 @@ fun LibraryScreen(
                     coverUrl = folderTracks.firstOrNull()?.coverUrl ?: "",
                     tracks = folderTracks,
                     viewModel = viewModel,
-                    playbackState = playbackState,
+                    nowPlaying = nowPlaying,
                     onEditArtwork = { editingArtworkTrack = it },
                     onAddToPlaylist = { addToPlaylistTrack = it }
                 )
@@ -439,16 +444,20 @@ fun LibraryScreen(
                                         .padding(start = 10.dp, end = 10.dp, top = 24.dp, bottom = 10.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
+                                    val trackCoverById = remember(allTracks) {
+                                        allTracks.associate { it.id to it.coverUrl }
+                                    }
                                     displayPlaylists.forEach { playlist ->
-                                        val ids = viewModel.repository.parseTrackIds(playlist.trackIdsJson)
-                                        val firstCover = playlist.coverUrl.ifBlank {
-                                            ids.firstOrNull()?.let { tid ->
-                                                allTracks.find { it.id == tid }?.coverUrl
-                                            } ?: ""
+                                        val (trackCount, firstCover) = remember(playlist.id, playlist.coverUrl, playlist.trackIdsJson, trackCoverById) {
+                                            val ids = viewModel.repository.parseTrackIds(playlist.trackIdsJson)
+                                            val cover = playlist.coverUrl.ifBlank {
+                                                ids.firstOrNull()?.let { trackCoverById[it] } ?: ""
+                                            }
+                                            ids.size to cover
                                         }
                                         NeoBrutalPlaylistRow(
                                             title = playlist.name,
-                                            subtitle = "${ids.size} tracks",
+                                            subtitle = "$trackCount tracks",
                                             coverUrl = firstCover,
                                             useYellowIconBox = firstCover.isBlank(),
                                             onClick = { viewModel.selectPlaylist(playlist) },
@@ -562,7 +571,7 @@ fun LibraryScreen(
                                 modifier = Modifier.testTag("library_smart_scanner_btn")
                             )
                             NeoBrutalFilterChip(
-                                label = "Duplicates (${duplicateGroups.size})",
+                                label = "Duplicates ($duplicatesBadgeCount)",
                                 isSelected = false,
                                 selectedBackgroundColor = neo.yellow,
                                 selectedTextColor = neo.onYellow,
@@ -718,8 +727,8 @@ fun LibraryScreen(
 
                     val sortedTracks = remember(filteredAllTracks, sortOption, sortAscending) {
                         val base = when (sortOption) {
-                            SortOption.TITLE -> filteredAllTracks.sortedBy { it.title.lowercase() }
-                            SortOption.ARTIST -> filteredAllTracks.sortedBy { it.artist.lowercase() }
+                            SortOption.TITLE -> filteredAllTracks.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
+                            SortOption.ARTIST -> filteredAllTracks.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.artist })
                             SortOption.DURATION -> filteredAllTracks.sortedBy { it.durationMs }
                             SortOption.DATE_ADDED -> filteredAllTracks.sortedBy { it.dateAdded }
                         }
@@ -728,7 +737,7 @@ fun LibraryScreen(
                     TrackListTab(
                         tracks = sortedTracks,
                         viewModel = viewModel,
-                        playbackState = playbackState,
+                        nowPlaying = nowPlaying,
                         onEditArtwork = { editingArtworkTrack = it },
                         onAddToPlaylist = { addToPlaylistTrack = it }
                     )
@@ -738,7 +747,7 @@ fun LibraryScreen(
             activeSection == LibraryBrowseSection.RECENTLY_PLAYED -> TrackListTab(
                 tracks = recentlyPlayedTracks,
                 viewModel = viewModel,
-                playbackState = playbackState,
+                nowPlaying = nowPlaying,
                 onEditArtwork = { editingArtworkTrack = it },
                 onAddToPlaylist = { addToPlaylistTrack = it }
             )
@@ -759,7 +768,7 @@ fun LibraryScreen(
             activeSection == LibraryBrowseSection.FAVOURITES -> TrackListTab(
                 tracks = favorites,
                 viewModel = viewModel,
-                playbackState = playbackState,
+                nowPlaying = nowPlaying,
                 onEditArtwork = { editingArtworkTrack = it },
                 onAddToPlaylist = { addToPlaylistTrack = it }
             )
@@ -767,7 +776,7 @@ fun LibraryScreen(
                 TrackListTab(
                     tracks = downloadedTracks,
                     viewModel = viewModel,
-                    playbackState = playbackState,
+                    nowPlaying = nowPlaying,
                     onEditArtwork = { editingArtworkTrack = it },
                     onAddToPlaylist = { addToPlaylistTrack = it }
                 )
@@ -877,7 +886,7 @@ private fun DrillDownTrackList(
     coverUrl: String,
     tracks: List<Track>,
     viewModel: SoniqViewModel,
-    playbackState: com.example.data.audio.PlaybackState,
+    nowPlaying: NowPlayingMeta,
     onEditArtwork: (Track) -> Unit,
     onAddToPlaylist: (Track) -> Unit
 ) {
@@ -991,16 +1000,17 @@ private fun DrillDownTrackList(
                 }
             }
         } else {
-            items(tracks, key = { it.id }) { track ->
-                val isCurrent = playbackState.currentTrack?.id == track.id
+            itemsIndexed(
+                items = tracks,
+                key = { _, t -> t.id },
+                contentType = { _, _ -> "track_row" }
+            ) { idx, track ->
+                val isCurrent = nowPlaying.currentTrack?.id == track.id
                 TrackItemRow(
                     track = track,
                     isCurrentTrack = isCurrent,
-                    isPlaying = isCurrent && playbackState.isPlaying,
-                    onClick = {
-                        val idx = tracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
-                        viewModel.playTrackList(tracks, idx)
-                    },
+                    isPlaying = isCurrent && nowPlaying.isPlaying,
+                    onClick = { viewModel.playTrackList(tracks, idx) },
                     onToggleFavorite = { viewModel.toggleFavorite(track) },
                     onAddToQueue = { viewModel.addToQueue(track) },
                     onPlayNext = { viewModel.playNext(track) },
@@ -1103,7 +1113,7 @@ private fun NeoBrutalPlaylistRow(
 private fun TrackListTab(
     tracks: List<Track>,
     viewModel: SoniqViewModel,
-    playbackState: com.example.data.audio.PlaybackState,
+    nowPlaying: NowPlayingMeta,
     onEditArtwork: (Track) -> Unit,
     onAddToPlaylist: (Track) -> Unit
 ) {
@@ -1115,16 +1125,17 @@ private fun TrackListTab(
             verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.fillMaxSize()
         ) {
-            items(tracks, key = { it.id }) { track ->
-                val isCurrent = playbackState.currentTrack?.id == track.id
+            itemsIndexed(
+                items = tracks,
+                key = { _, t -> t.id },
+                contentType = { _, _ -> "track_row" }
+            ) { idx, track ->
+                val isCurrent = nowPlaying.currentTrack?.id == track.id
                 TrackItemRow(
                     track = track,
                     isCurrentTrack = isCurrent,
-                    isPlaying = isCurrent && playbackState.isPlaying,
-                    onClick = {
-                        val idx = tracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
-                        viewModel.playTrackList(tracks, idx)
-                    },
+                    isPlaying = isCurrent && nowPlaying.isPlaying,
+                    onClick = { viewModel.playTrackList(tracks, idx) },
                     onToggleFavorite = { viewModel.toggleFavorite(track) },
                     onAddToQueue = { viewModel.addToQueue(track) },
                     onPlayNext = { viewModel.playNext(track) },
@@ -1160,7 +1171,11 @@ private fun AlbumsGridTab(
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.fillMaxSize()
         ) {
-            items(albums, key = { "${it.title}_${it.artist}" }) { album ->
+            items(
+                items = albums,
+                key = { "${it.title}_${it.artist}" },
+                contentType = { "album_card" }
+            ) { album ->
                 NeoBrutalCard(
                     modifier = Modifier.fillMaxWidth().testTag("album_card_${album.title}"),
                     cornerRadius = 5.dp,
@@ -1178,6 +1193,7 @@ private fun AlbumsGridTab(
                                 model = album.coverUrl,
                                 contentDescription = album.title,
                                 shape = RoundedCornerShape(4.dp),
+                                targetSizePx = 320,
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
@@ -1219,7 +1235,11 @@ private fun ArtistsGridTab(
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.fillMaxSize()
         ) {
-            items(artists, key = { it.name }) { artist ->
+            items(
+                items = artists,
+                key = { it.name },
+                contentType = { "artist_card" }
+            ) { artist ->
                 NeoBrutalCard(
                     modifier = Modifier.fillMaxWidth().testTag("artist_card_${artist.name}"),
                     cornerRadius = 5.dp,
@@ -1240,11 +1260,12 @@ private fun ArtistsGridTab(
                             contentAlignment = Alignment.Center
                         ) {
                             if (artist.coverUrl.isNotBlank()) {
-                                AsyncImage(
+                                SoniqArtworkImage(
                                     model = artist.coverUrl,
                                     contentDescription = artist.name,
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentScale = ContentScale.Crop
+                                    shape = RoundedCornerShape(5.dp),
+                                    targetSizePx = 200,
+                                    modifier = Modifier.fillMaxSize()
                                 )
                             } else {
                                 Text(

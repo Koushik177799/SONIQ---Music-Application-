@@ -1,6 +1,11 @@
 package com.example.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.border
@@ -26,6 +31,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,19 +42,20 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.audio.PlaybackState
+import com.example.data.model.AnimationPerformanceMode
 import com.example.data.model.Track
+import com.example.ui.theme.LocalAnimationPerformanceMode
 import com.example.ui.theme.neoBrutal
+import com.example.ui.viewmodel.NowPlayingMeta
+
+private val MiniArtShape = RoundedCornerShape(3.dp)
 
 /**
- * Compact Apple-Music-proportioned Retro-Industrial Mini Player:
- * - Warm cream/card surface, crisp black outline, offset black shadow, minimal 5dp corners
- * - Left: 40dp crisp square artwork
- * - Center: Bold condensed song title + artist
- * - Right: Like icon toggle + Bold Red square Play/Pause button + Next button
+ * Compact Retro-Industrial Mini Player insulated from 200ms progress ticks.
  */
 @Composable
 fun MiniPlayer(
-    playbackState: PlaybackState,
+    nowPlaying: NowPlayingMeta,
     onExpandPlayer: () -> Unit,
     onOpenLyrics: (() -> Unit)? = null,
     onTogglePlayPause: () -> Unit,
@@ -57,13 +64,28 @@ fun MiniPlayer(
     modifier: Modifier = Modifier,
     accentColor: Color = MaterialTheme.neoBrutal.buttonBg
 ) {
-    val track = playbackState.currentTrack
+    val track = nowPlaying.currentTrack
     val neo = MaterialTheme.neoBrutal
+    val animMode = LocalAnimationPerformanceMode.current
+    val enterAnim = remember(animMode) {
+        when (animMode) {
+            AnimationPerformanceMode.FULL -> slideInVertically { it }
+            AnimationPerformanceMode.REDUCED -> fadeIn(tween(110))
+            AnimationPerformanceMode.DISABLED_NON_ESSENTIAL -> EnterTransition.None
+        }
+    }
+    val exitAnim = remember(animMode) {
+        when (animMode) {
+            AnimationPerformanceMode.FULL -> slideOutVertically { it }
+            AnimationPerformanceMode.REDUCED -> fadeOut(tween(100))
+            AnimationPerformanceMode.DISABLED_NON_ESSENTIAL -> ExitTransition.None
+        }
+    }
 
     AnimatedVisibility(
         visible = track != null,
-        enter = slideInVertically { it },
-        exit = slideOutVertically { it },
+        enter = enterAnim,
+        exit = exitAnim,
         modifier = modifier
     ) {
         if (track != null) {
@@ -95,15 +117,16 @@ fun MiniPlayer(
                         Box(
                             modifier = Modifier
                                 .size(40.dp)
-                                .clip(RoundedCornerShape(3.dp))
-                                .border(1.8.dp, neo.border, RoundedCornerShape(3.dp))
+                                .clip(MiniArtShape)
+                                .border(1.8.dp, neo.border, MiniArtShape)
                         ) {
                             SoniqArtworkImage(
                                 artworkUri = track.coverUrl,
                                 contentDescription = "Cover for ${track.title}",
                                 modifier = Modifier.size(40.dp),
-                                shape = RoundedCornerShape(3.dp),
-                                iconSize = 18.dp
+                                shape = MiniArtShape,
+                                iconSize = 18.dp,
+                                targetSizePx = 128
                             )
                         }
 
@@ -136,7 +159,7 @@ fun MiniPlayer(
                             )
                         }
 
-                        // Favorite / Like Toggle (48dp touch target)
+                        // Favorite / Like Toggle
                         IconButton(
                             onClick = { onToggleFavorite(track) },
                             modifier = Modifier
@@ -165,7 +188,7 @@ fun MiniPlayer(
                             shadowOffsetY = 2.dp,
                             onClick = onTogglePlayPause
                         ) {
-                            if (playbackState.isBuffering) {
+                            if (nowPlaying.isBuffering) {
                                 CircularProgressIndicator(
                                     modifier = Modifier
                                         .align(Alignment.Center)
@@ -175,8 +198,8 @@ fun MiniPlayer(
                                 )
                             } else {
                                 Icon(
-                                    imageVector = if (playbackState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                    contentDescription = if (playbackState.isPlaying) "Pause" else "Play",
+                                    imageVector = if (nowPlaying.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                    contentDescription = if (nowPlaying.isPlaying) "Pause" else "Play",
                                     tint = neo.onButtonBg,
                                     modifier = Modifier
                                         .align(Alignment.Center)
@@ -204,4 +227,34 @@ fun MiniPlayer(
             }
         }
     }
+}
+
+/**
+ * Backward-compatible overload accepting full PlaybackState.
+ */
+@Composable
+fun MiniPlayer(
+    playbackState: PlaybackState,
+    onExpandPlayer: () -> Unit,
+    onOpenLyrics: (() -> Unit)? = null,
+    onTogglePlayPause: () -> Unit,
+    onNextTrack: () -> Unit,
+    onToggleFavorite: (Track) -> Unit,
+    modifier: Modifier = Modifier,
+    accentColor: Color = MaterialTheme.neoBrutal.buttonBg
+) {
+    MiniPlayer(
+        nowPlaying = NowPlayingMeta(
+            currentTrack = playbackState.currentTrack,
+            isPlaying = playbackState.isPlaying,
+            isBuffering = playbackState.isBuffering
+        ),
+        onExpandPlayer = onExpandPlayer,
+        onOpenLyrics = onOpenLyrics,
+        onTogglePlayPause = onTogglePlayPause,
+        onNextTrack = onNextTrack,
+        onToggleFavorite = onToggleFavorite,
+        modifier = modifier,
+        accentColor = accentColor
+    )
 }

@@ -82,11 +82,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.model.AnimationPerformanceMode
 import com.example.data.model.LyricsAlignment
 import com.example.data.model.LyricsCustomizationSettings
 import com.example.data.model.LyricsFontWeight
 import com.example.data.model.LyricsHighlightColor
 import com.example.data.model.LyricsLine
+import com.example.ui.theme.LocalAnimationPerformanceMode
 import com.example.ui.theme.neoBrutal
 import java.util.Locale
 
@@ -108,6 +110,7 @@ fun SyncedLyricsView(
     showToolbar: Boolean = true
 ) {
     val neo = MaterialTheme.neoBrutal
+    val animMode = LocalAnimationPerformanceMode.current
     val clipboardManager = LocalClipboardManager.current
     var isCopied by remember { mutableStateOf(false) }
 
@@ -213,10 +216,14 @@ fun SyncedLyricsView(
     val activeIndex = lyrics.indexOfLast { it.timestampMs <= effectivePositionMs }.coerceAtLeast(0)
     val listState = rememberLazyListState()
 
-    LaunchedEffect(activeIndex) {
+    LaunchedEffect(activeIndex, animMode) {
         if (activeIndex in lyrics.indices) {
             val targetScroll = (activeIndex - 3).coerceAtLeast(0)
-            listState.animateScrollToItem(targetScroll)
+            if (animMode == AnimationPerformanceMode.DISABLED_NON_ESSENTIAL) {
+                listState.scrollToItem(targetScroll)
+            } else {
+                listState.animateScrollToItem(targetScroll)
+            }
         }
     }
 
@@ -414,31 +421,44 @@ fun SyncedLyricsView(
         ) {
             itemsIndexed(
                 items = lyrics,
-                key = { index, line -> "${trackId}_${index}_${line.timestampMs}" }
+                key = { index, line -> "${trackId}_${index}_${line.timestampMs}" },
+                contentType = { _, _ -> "lyric_line" }
             ) { index, line ->
                 val isActive = index == activeIndex
                 val isPast = index < activeIndex
                 val isMatchingSearch = searchQuery.isNotBlank() && index in filteredIndices
 
-                val scale by animateFloatAsState(
-                    targetValue = if (isActive) 1.07f else 1.0f,
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessMediumLow
-                    ),
-                    label = "lyric_scale"
-                )
+                val targetColor = when {
+                    isActive -> highlightColor
+                    isPast -> mutedBluePast
+                    else -> mutedBlueUpcoming
+                }
 
-                val textColor by animateColorAsState(
-                    targetValue = when {
-                        isActive -> highlightColor
-                        isPast -> mutedBluePast
-                        else -> mutedBlueUpcoming
-                    },
-                    label = "lyric_color"
-                )
+                val scale = if (animMode == AnimationPerformanceMode.FULL) {
+                    val animScale by animateFloatAsState(
+                        targetValue = if (isActive) 1.07f else 1.0f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        ),
+                        label = "lyric_scale"
+                    )
+                    animScale
+                } else {
+                    if (isActive && animMode == AnimationPerformanceMode.REDUCED) 1.04f else 1.0f
+                }
 
-                val blurDp = if (!isActive && isPast && lyricsSettings.inactiveBlurDp > 0f) {
+                val textColor = if (animMode == AnimationPerformanceMode.FULL) {
+                    val animColor by animateColorAsState(
+                        targetValue = targetColor,
+                        label = "lyric_color"
+                    )
+                    animColor
+                } else {
+                    targetColor
+                }
+
+                val blurDp = if (animMode == AnimationPerformanceMode.FULL && !isActive && isPast && lyricsSettings.inactiveBlurDp > 0f) {
                     lyricsSettings.inactiveBlurDp.dp
                 } else 0.dp
 

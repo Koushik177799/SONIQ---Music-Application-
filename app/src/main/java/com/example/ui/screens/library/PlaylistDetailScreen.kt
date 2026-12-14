@@ -39,11 +39,11 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -75,11 +75,17 @@ fun PlaylistDetailScreen(
     BackHandler { onBack() }
 
     val neo = MaterialTheme.neoBrutal
-    val allTracks: List<Track> by viewModel.allTracks.collectAsState()
-    val playlists: List<Playlist> by viewModel.playlists.collectAsState()
-    val trackIds = viewModel.repository.parseTrackIds(playlist.trackIdsJson)
-    val playlistTracks: List<Track> = trackIds.mapNotNull { id -> allTracks.find { it.id == id } }
-    val playbackState by viewModel.playbackState.collectAsState()
+    val allTracks: List<Track> by viewModel.allTracks.collectAsStateWithLifecycle()
+    val playlists: List<Playlist> by viewModel.playlists.collectAsStateWithLifecycle()
+    val playlistTracks: List<Track> = remember(allTracks, playlist.trackIdsJson) {
+        val trackIds = viewModel.repository.parseTrackIds(playlist.trackIdsJson)
+        if (trackIds.isEmpty() || allTracks.isEmpty()) emptyList()
+        else {
+            val byId = allTracks.associateBy { it.id }
+            trackIds.mapNotNull { byId[it] }
+        }
+    }
+    val nowPlaying by viewModel.nowPlayingMeta.collectAsStateWithLifecycle()
 
     var showExportDialog by remember { mutableStateOf(false) }
     var exportJsonContent by remember { mutableStateOf("") }
@@ -275,7 +281,7 @@ fun PlaylistDetailScreen(
                 cornerRadius = 5.dp,
                 onClick = {
                     if (playlistTracks.isNotEmpty()) {
-                        if (!playbackState.isShuffle) viewModel.toggleShuffle()
+                        if (!viewModel.playbackState.value.isShuffle) viewModel.toggleShuffle()
                         val randomIndex = playlistTracks.indices.random()
                         viewModel.playTrackList(playlistTracks, randomIndex)
                     }
@@ -353,13 +359,17 @@ fun PlaylistDetailScreen(
                 contentPadding = PaddingValues(bottom = 170.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                itemsIndexed(playlistTracks, key = { index, t -> "${t.id}_$index" }) { index, track ->
-                    val isCurrent = playbackState.currentTrack?.id == track.id
+                itemsIndexed(
+                    items = playlistTracks,
+                    key = { index, t -> "${t.id}_$index" },
+                    contentType = { _, _ -> "track_row" }
+                ) { index, track ->
+                    val isCurrent = nowPlaying.currentTrack?.id == track.id
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         TrackItemRow(
                             track = track,
                             isCurrentTrack = isCurrent,
-                            isPlaying = isCurrent && playbackState.isPlaying,
+                            isPlaying = isCurrent && nowPlaying.isPlaying,
                             onClick = { viewModel.playTrackList(playlistTracks, index) },
                             onToggleFavorite = { viewModel.toggleFavorite(track) },
                             onAddToQueue = { viewModel.addToQueue(track) },
@@ -519,7 +529,11 @@ fun PlaylistDetailScreen(
                             .fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        itemsIndexed(nonPlaylistTracks) { _, track ->
+                        itemsIndexed(
+                            items = nonPlaylistTracks,
+                            key = { _, t -> t.id },
+                            contentType = { _, _ -> "add_song_row" }
+                        ) { _, track ->
                             NeoBrutalCard(
                                 modifier = Modifier.fillMaxWidth(),
                                 cornerRadius = 12.dp,

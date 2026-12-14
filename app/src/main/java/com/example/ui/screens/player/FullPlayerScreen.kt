@@ -61,13 +61,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -82,6 +82,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.audio.PlaybackState
 import com.example.data.audio.RepeatMode
+import com.example.data.model.AnimationPerformanceMode
 import com.example.data.model.ArtworkStyle
 import com.example.data.model.Track
 import com.example.ui.components.AddToPlaylistDialog
@@ -94,6 +95,7 @@ import com.example.ui.components.SoniqArtworkImage
 import com.example.ui.components.SyncedLyricsView
 import com.example.ui.components.VisualizerView
 import com.example.ui.components.neoBrutalSurface
+import com.example.ui.theme.LocalAnimationPerformanceMode
 import com.example.ui.theme.neoBrutal
 import com.example.ui.viewmodel.SoniqViewModel
 import java.util.Locale
@@ -111,14 +113,15 @@ fun FullPlayerScreen(
     modifier: Modifier = Modifier
 ) {
     val neo = MaterialTheme.neoBrutal
-    val playbackState by viewModel.playbackState.collectAsState()
+    val animMode = LocalAnimationPerformanceMode.current
+    val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
     val currentTrack: Track = playbackState.currentTrack ?: return
-    val lyrics by viewModel.parsedLyrics.collectAsState()
-    val settings by viewModel.playerSettings.collectAsState()
-    val playlists by viewModel.playlists.collectAsState()
-    val visualizerAmplitudes by viewModel.visualizerAmplitudes.collectAsState()
+    val lyrics by viewModel.parsedLyrics.collectAsStateWithLifecycle()
+    val settings by viewModel.playerSettings.collectAsStateWithLifecycle()
+    val playlists by viewModel.playlists.collectAsStateWithLifecycle()
+    val visualizerAmplitudes by viewModel.visualizerAmplitudes.collectAsStateWithLifecycle()
 
-    val initialMode by viewModel.initialPlayerViewMode.collectAsState()
+    val initialMode by viewModel.initialPlayerViewMode.collectAsStateWithLifecycle()
     // 0 = Classic Player, 1 = Lyrics Screen, 2 = Acoustic Visualizer
     var selectedViewMode by remember(initialMode) { mutableIntStateOf(initialMode) }
     var autoHandledTrackId by remember { mutableStateOf<String?>(null) }
@@ -149,16 +152,24 @@ fun FullPlayerScreen(
         selectedViewMode = 0
     }
 
-    val infiniteTransition = rememberInfiniteTransition(label = "vinyl_spin")
-    val vinylRotation by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(4500, easing = LinearEasing),
-            repeatMode = AnimRepeatMode.Restart
-        ),
-        label = "vinyl"
-    )
+    // Only spin vinyl animation when vinyl style is active, playing, AND full animations are enabled
+    val shouldSpinVinyl = settings.artworkStyle == ArtworkStyle.VINYL &&
+        playbackState.isPlaying &&
+        animMode == AnimationPerformanceMode.FULL &&
+        selectedViewMode == 0
+    val vinylRotation = if (shouldSpinVinyl) {
+        val infiniteTransition = rememberInfiniteTransition(label = "vinyl_spin")
+        val angle by infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(4500, easing = LinearEasing),
+                repeatMode = AnimRepeatMode.Restart
+            ),
+            label = "vinyl"
+        )
+        angle
+    } else 0f
 
     Box(
         modifier = modifier
@@ -774,16 +785,17 @@ fun FullPlayerScreen(
         }
 
         // Top-right DropdownMenu shared across Player & Lyrics views
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(top = 60.dp, end = 22.dp)
-        ) {
-            DropdownMenu(
-                expanded = showOverflowMenu,
-                onDismissRequest = { showOverflowMenu = false },
-                modifier = Modifier.background(neo.card)
+        if (showOverflowMenu) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 60.dp, end = 22.dp)
             ) {
+                DropdownMenu(
+                    expanded = showOverflowMenu,
+                    onDismissRequest = { showOverflowMenu = false },
+                    modifier = Modifier.background(neo.card)
+                ) {
                 DropdownMenuItem(
                     text = {
                         Text(
@@ -866,6 +878,7 @@ fun FullPlayerScreen(
                         showAudioInfoDialog = true
                     }
                 )
+                }
             }
         }
     }
@@ -938,6 +951,7 @@ private fun NeoBrutalArtworkBox(
                     model = currentTrack.coverUrl,
                     contentDescription = currentTrack.title,
                     shape = CircleShape,
+                    targetSizePx = 512,
                     modifier = Modifier
                         .size(size * 0.48f)
                         .border(2.dp, neo.border, CircleShape),
@@ -965,6 +979,7 @@ private fun NeoBrutalArtworkBox(
                     model = currentTrack.coverUrl,
                     contentDescription = currentTrack.title,
                     shape = CircleShape,
+                    targetSizePx = 720,
                     modifier = Modifier.fillMaxSize(),
                     iconSize = 54.dp
                 )
@@ -990,6 +1005,7 @@ private fun NeoBrutalArtworkBox(
                     model = currentTrack.coverUrl,
                     contentDescription = currentTrack.title,
                     shape = RoundedCornerShape(5.dp),
+                    targetSizePx = 720,
                     modifier = Modifier.fillMaxSize(),
                     iconSize = 58.dp
                 )

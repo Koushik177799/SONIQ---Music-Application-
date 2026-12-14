@@ -35,13 +35,17 @@ import com.example.data.model.SmartScannerSettings
 import com.example.data.model.Track
 import com.example.data.model.UserAudioOverrideEntity
 import com.example.data.model.UserOverrideDecision
+import com.example.util.SoniqPerformanceMonitor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 import org.json.JSONArray
 import java.io.File
 import java.util.Locale
@@ -59,7 +63,7 @@ class MusicRepository(private val context: Context) {
         AppDatabase::class.java,
         "soniq_local_database.db"
     )
-        .addMigrations(AppDatabase.MIGRATION_2_3)
+        .addMigrations(AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4)
         .build()
 
     private val trackDao = db.trackDao()
@@ -79,7 +83,10 @@ class MusicRepository(private val context: Context) {
         if (existingPresets.isEmpty()) {
             builtInPresets.forEach { customPresetDao.insertPreset(it) }
         }
-        if (trackDao.getAllTracksList().isEmpty()) {
+        val isCatalogEmpty = SoniqPerformanceMonitor.measureDbQuery {
+            trackDao.getTrackCount() == 0
+        }
+        if (isCatalogEmpty) {
             val currentSettings = settingsRepository.loadSettings().smartScannerSettings
             scanLocalDeviceAudio(settings = currentSettings)
         }
@@ -139,7 +146,7 @@ class MusicRepository(private val context: Context) {
 
     fun getRecentHistory(): Flow<List<ListeningHistoryItem>> = historyDao.getRecentHistory()
 
-    // Library Groupings
+    // Library Groupings (computed off the Main thread with zero-allocation case-insensitive sorting)
     fun getLocalAlbums(): Flow<List<LocalAlbum>> = getAllTracks().map { tracks ->
         tracks.groupBy { track ->
             val cleanAlbumName = track.album.ifBlank { "Local Audio" }
@@ -147,7 +154,7 @@ class MusicRepository(private val context: Context) {
             if (AlbumArtworkManager.isGenericAlbum(cleanAlbumName)) {
                 cleanAlbumName
             } else {
-                "$cleanAlbumName||${resolvedArtist.lowercase()}"
+                "$cleanAlbumName||${resolvedArtist.lowercase(Locale.US)}"
             }
         }
             .map { (_, albumTracks) ->
@@ -161,13 +168,13 @@ class MusicRepository(private val context: Context) {
                     coverUrl = albumTracks.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl ?: first.coverUrl,
                     year = first.releaseYear
                 )
-            }.sortedBy { it.title.lowercase() }
-    }
+            }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
+    }.flowOn(Dispatchers.Default).distinctUntilChanged()
 
     fun getLocalArtists(): Flow<List<LocalArtist>> = getAllTracks().map { tracks ->
         tracks.groupBy { it.artist.ifBlank { "Unknown Artist" } }
             .map { (artistName, artistTracks) ->
-                val albumsCount = artistTracks.map { it.album }.distinct().size
+                val albumsCount = artistTracks.mapTo(HashSet()) { it.album }.size
                 LocalArtist(
                     name = artistName,
                     trackCount = artistTracks.size,
@@ -175,8 +182,8 @@ class MusicRepository(private val context: Context) {
                     coverUrl = artistTracks.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl
                         ?: artistTracks.first().coverUrl
                 )
-            }.sortedBy { it.name.lowercase() }
-    }
+            }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+    }.flowOn(Dispatchers.Default).distinctUntilChanged()
 
     fun getLocalFolders(): Flow<List<LocalFolder>> = getAllTracks().map { tracks ->
         tracks.groupBy { it.folderPath.ifBlank { "Root Storage" } }
@@ -187,8 +194,8 @@ class MusicRepository(private val context: Context) {
                     name = name,
                     trackCount = folderTracks.size
                 )
-            }.sortedBy { it.name.lowercase() }
-    }
+            }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+    }.flowOn(Dispatchers.Default).distinctUntilChanged()
 
     fun getLocalGenres(): Flow<List<LocalGenre>> = getAllTracks().map { tracks ->
         tracks.groupBy { it.genre.ifBlank { "General" } }
@@ -198,7 +205,7 @@ class MusicRepository(private val context: Context) {
                     trackCount = genreTracks.size
                 )
             }.sortedByDescending { it.trackCount }
-    }
+    }.flowOn(Dispatchers.Default).distinctUntilChanged()
 
     // Playlists
     fun getAllPlaylists(): Flow<List<Playlist>> = playlistDao.getAllPlaylists()
@@ -292,7 +299,9 @@ class MusicRepository(private val context: Context) {
         onProgress(ScanProgressState(isScanning = true, phase = "Querying device audio...", processedCount = 0, totalCount = 0))
 
         val existingTracksMap = try {
-            trackDao.getAllTracksList().associateBy { it.id }
+            SoniqPerformanceMonitor.measureDbQuery {
+                trackDao.getAllTracksList().associateBy { it.id }
+            }
         } catch (_: Exception) {
             emptyMap()
         }
@@ -392,6 +401,9 @@ class MusicRepository(private val context: Context) {
 
                 while (c.moveToNext()) {
                     totalFilesScanned++
+                    if (totalFilesScanned % 25 == 0) {
+                        yield()
+                    }
                     val id = if (idCol != -1) c.getLong(idCol) else totalFilesScanned.toLong()
                     val trackId = "local_$id"
                     val existing = existingTracksMap[trackId]
@@ -750,21 +762,25 @@ class MusicRepository(private val context: Context) {
         val dedupedExcluded = excludedItems.distinctBy { it.id }
 
         // Synchronize Room database cleanly (update/insert active tracks & remove excluded/missing IDs)
-        val finalIds = finalLibraryTracks.map { it.id }.toSet()
-        val staleIds = existingTracksMap.keys.filter { it !in finalIds }
-        if (staleIds.isNotEmpty()) {
-            trackDao.deleteTracksByIds(staleIds)
-        }
-        if (finalLibraryTracks.isNotEmpty()) {
-            finalLibraryTracks.chunked(200).forEach { batch ->
-                trackDao.insertTracks(batch)
+        SoniqPerformanceMonitor.measureDbQuery {
+            val finalIds = finalLibraryTracks.mapTo(HashSet(finalLibraryTracks.size)) { it.id }
+            val staleIds = existingTracksMap.keys.filter { it !in finalIds }
+            if (staleIds.isNotEmpty()) {
+                staleIds.chunked(400).forEach { batch ->
+                    trackDao.deleteTracksByIds(batch)
+                }
             }
-        }
+            if (finalLibraryTracks.isNotEmpty()) {
+                finalLibraryTracks.chunked(250).forEach { batch ->
+                    trackDao.insertTracks(batch)
+                }
+            }
 
-        excludedAudioDao.clearAll()
-        if (dedupedExcluded.isNotEmpty()) {
-            dedupedExcluded.chunked(200).forEach { batch ->
-                excludedAudioDao.insertExcludedAudio(batch)
+            excludedAudioDao.clearAll()
+            if (dedupedExcluded.isNotEmpty()) {
+                dedupedExcluded.chunked(250).forEach { batch ->
+                    excludedAudioDao.insertExcludedAudio(batch)
+                }
             }
         }
 

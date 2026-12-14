@@ -53,26 +53,48 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 
 import android.content.IntentSender
+import androidx.compose.runtime.Immutable
 import com.example.data.audio.DuplicateDetectionEngine
+import com.example.data.model.AnimationPerformanceMode
 import com.example.data.model.BitrateFilterTier
 import com.example.data.model.DuplicateGroup
 import com.example.data.model.ExcludedAudioEntity
 import com.example.data.model.ExclusionCategory
 import com.example.data.model.LibraryQualityFilter
+import com.example.data.model.RefreshRateOption
 import com.example.data.model.ScanProgressState
 import com.example.data.model.ScanReport
 import com.example.data.model.SmartScannerSettings
 import com.example.data.model.UserOverrideDecision
 import com.example.data.repository.FileDeleteResult
+import com.example.util.DisplayRefreshRateManager
+import com.example.util.DisplayRefreshRateState
+import com.example.util.PerformanceMetricsSnapshot
+import com.example.util.SoniqPerformanceMonitor
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import java.util.Locale
 
 enum class MainNavDestination {
     HOME, LIBRARY, SEARCH, SETTINGS, EQUALIZER
 }
 
+/**
+ * Lightweight playback header slice that changes ONLY when the active track,
+ * play/pause status, or buffering status changes — completely insulated from
+ * 200ms progress position ticks so list screens never recompose 5x/second.
+ */
+@Immutable
+data class NowPlayingMeta(
+    val currentTrack: Track? = null,
+    val isPlaying: Boolean = false,
+    val isBuffering: Boolean = false
+)
+
+@Immutable
 data class SearchResultsSnapshot(
     val query: String = "",
     val songs: List<Track> = emptyList(),
@@ -85,6 +107,15 @@ data class SearchResultsSnapshot(
         get() = songs.isNotEmpty() || albums.isNotEmpty() || artists.isNotEmpty() ||
             playlists.isNotEmpty() || folders.isNotEmpty()
 }
+
+private data class IndexedTrack(
+    val track: Track,
+    val titleLower: String,
+    val artistLower: String,
+    val albumLower: String,
+    val folderLower: String,
+    val lyricsLower: String
+)
 
 enum class SoniqSubScreen {
     SMART_SCANNER_SETTINGS,
@@ -168,7 +199,10 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
         } else {
             tracks.take(6)
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }
+        .flowOn(Dispatchers.Default)
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val playlists: StateFlow<List<Playlist>> = repository.getAllPlaylists()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -187,11 +221,44 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
     val playbackState: StateFlow<PlaybackState> = audioEngine.playbackState
     val visualizerAmplitudes: StateFlow<List<Float>> = audioEngine.visualizerAmplitudes
 
+    // Tick-isolated playback metadata for list screens & MiniPlayer (0 recompositions during playback ticks)
+    val nowPlayingMeta: StateFlow<NowPlayingMeta> = playbackState
+        .map { state ->
+            NowPlayingMeta(
+                currentTrack = state.currentTrack,
+                isPlaying = state.isPlaying,
+                isBuffering = state.isBuffering
+            )
+        }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), NowPlayingMeta())
+
+    // Display Refresh Rate & Live Performance Telemetry
+    val displayRefreshRateState: StateFlow<DisplayRefreshRateState> = DisplayRefreshRateManager.displayState
+    val performanceMetrics: StateFlow<PerformanceMetricsSnapshot> = SoniqPerformanceMonitor.metrics
+
     // Current Parsed Lyrics
     private val _parsedLyrics = MutableStateFlow<List<LyricsLine>>(emptyList())
     val parsedLyrics: StateFlow<List<LyricsLine>> = _parsedLyrics.asStateFlow()
 
-    // Search (Debounced background search on Dispatchers.Default)
+    // Pre-normalized in-memory Search Index (rebuilt off-Main ONLY when library changes)
+    private val searchIndex: StateFlow<List<IndexedTrack>> = allTracks
+        .map { tracks ->
+            tracks.map { t ->
+                IndexedTrack(
+                    track = t,
+                    titleLower = t.title.lowercase(Locale.US),
+                    artistLower = t.artist.lowercase(Locale.US),
+                    albumLower = t.album.lowercase(Locale.US),
+                    folderLower = t.folderName.lowercase(Locale.US),
+                    lyricsLower = if (t.lyrics.isNotEmpty()) t.lyrics.lowercase(Locale.US) else ""
+                )
+            }
+        }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    // Search (Debounced background search using pre-normalized index)
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
 
@@ -200,44 +267,53 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
 
     @OptIn(FlowPreview::class)
     val searchResults: StateFlow<SearchResultsSnapshot> = combine(
-        _searchQuery.debounce(180L).map { it.trim().lowercase() },
+        _searchQuery.debounce(150L).map { it.trim().lowercase(Locale.US) }.distinctUntilChanged(),
         _searchCategoryIndex,
-        allTracks,
+        searchIndex,
         albums,
         artists
-    ) { q, catIdx, tracks, albumList, artistList ->
-        Triple(q, catIdx, Triple(tracks, albumList, artistList))
+    ) { q, catIdx, indexedTracks, albumList, artistList ->
+        Triple(q, catIdx, Triple(indexedTracks, albumList, artistList))
     }.combine(combine(playlists, folders) { pl, fl -> pl to fl }) { firstTriple, secondPair ->
         val q = firstTriple.first
         val catIdx = firstTriple.second
-        val (tracks, albumList, artistList) = firstTriple.third
+        val (indexedTracks, albumList, artistList) = firstTriple.third
         val (playlistList, folderList) = secondPair
         if (q.isEmpty()) {
             SearchResultsSnapshot()
         } else {
             val matchedSongs = when (catIdx) {
-                0 -> tracks.filter {
-                    it.title.lowercase().contains(q) ||
-                        it.artist.lowercase().contains(q) ||
-                        it.album.lowercase().contains(q) ||
-                        it.folderName.lowercase().contains(q) ||
-                        it.lyrics.lowercase().contains(q)
-                }
-                1 -> tracks.filter { it.title.lowercase().contains(q) || it.artist.lowercase().contains(q) }
-                6 -> tracks.filter { it.lyrics.lowercase().contains(q) }
+                0 -> indexedTracks.asSequence()
+                    .filter {
+                        it.titleLower.contains(q) ||
+                            it.artistLower.contains(q) ||
+                            it.albumLower.contains(q) ||
+                            it.folderLower.contains(q) ||
+                            (it.lyricsLower.isNotEmpty() && it.lyricsLower.contains(q))
+                    }
+                    .map { it.track }
+                    .toList()
+                1 -> indexedTracks.asSequence()
+                    .filter { it.titleLower.contains(q) || it.artistLower.contains(q) }
+                    .map { it.track }
+                    .toList()
+                6 -> indexedTracks.asSequence()
+                    .filter { it.lyricsLower.isNotEmpty() && it.lyricsLower.contains(q) }
+                    .map { it.track }
+                    .toList()
                 else -> emptyList()
             }
             val matchedAlbums = if (catIdx == 0 || catIdx == 2) {
-                albumList.filter { it.title.lowercase().contains(q) || it.artist.lowercase().contains(q) }
+                albumList.filter { it.title.contains(q, ignoreCase = true) || it.artist.contains(q, ignoreCase = true) }
             } else emptyList()
             val matchedArtists = if (catIdx == 0 || catIdx == 3) {
-                artistList.filter { it.name.lowercase().contains(q) }
+                artistList.filter { it.name.contains(q, ignoreCase = true) }
             } else emptyList()
             val matchedPlaylists = if (catIdx == 0 || catIdx == 4) {
-                playlistList.filter { it.name.lowercase().contains(q) || it.description.lowercase().contains(q) }
+                playlistList.filter { it.name.contains(q, ignoreCase = true) || it.description.contains(q, ignoreCase = true) }
             } else emptyList()
             val matchedFolders = if (catIdx == 0 || catIdx == 5) {
-                folderList.filter { it.name.lowercase().contains(q) || it.path.lowercase().contains(q) }
+                folderList.filter { it.name.contains(q, ignoreCase = true) || it.path.contains(q, ignoreCase = true) }
             } else emptyList()
 
             SearchResultsSnapshot(
@@ -251,6 +327,7 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
         }
     }
         .flowOn(Dispatchers.Default)
+        .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SearchResultsSnapshot())
 
     // Player Customization & Settings (Persistent)
@@ -266,36 +343,46 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
         allTracks,
         repository.getRecentHistory(),
         _playerSettings
-    ) { tracks, history, settings ->
+            .map { Triple(it.homeSortOption, it.homeSortAscending, it.customSongOrderIds) }
+            .distinctUntilChanged()
+    ) { tracks, history, (sortOption, sortAsc, customOrder) ->
         TrackSorter.sortTracks(
             tracks = tracks,
-            option = settings.homeSortOption,
+            option = sortOption,
             recentHistoryTrackIds = history.map { it.trackId },
-            customOrderIds = settings.customSongOrderIds,
-            ascendingOverride = settings.homeSortAscending
+            customOrderIds = customOrder,
+            ascendingOverride = sortAsc
         )
     }
         .flowOn(Dispatchers.Default)
+        .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     // Tracks ordered cleanly for Song Order Management screen
     val customOrderedTracks: StateFlow<List<Track>> = combine(
         allTracks,
-        _playerSettings
-    ) { tracks, settings ->
-        val reconciledIds = TrackSorter.reconcileCustomOrder(settings.customSongOrderIds, tracks)
+        _playerSettings.map { it.customSongOrderIds }.distinctUntilChanged()
+    ) { tracks, customOrderIds ->
+        val reconciledIds = TrackSorter.reconcileCustomOrder(customOrderIds, tracks)
         val byId = tracks.associateBy { it.id }
         reconciledIds.mapNotNull { byId[it] }
     }
         .flowOn(Dispatchers.Default)
+        .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     fun persistSettings() {
-        settingsRepository.saveSettings(_playerSettings.value)
+        val snapshot = _playerSettings.value
+        viewModelScope.launch(Dispatchers.IO) {
+            settingsRepository.saveSettings(snapshot)
+        }
     }
 
     private fun persistStats() {
-        settingsRepository.saveStats(_listeningStats.value)
+        val snapshot = _listeningStats.value
+        viewModelScope.launch(Dispatchers.IO) {
+            settingsRepository.saveStats(snapshot)
+        }
     }
 
     // Developer Update State
@@ -470,9 +557,20 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
                         }
                     }
                 }
-                if (_queue.value.isNotEmpty()) {
-                    _queue.value = _queue.value.map { qTrack ->
-                        trackMap[qTrack.id] ?: qTrack
+                val existingQueue = _queue.value
+                if (existingQueue.isNotEmpty()) {
+                    var changed = false
+                    val updatedQueue = existingQueue.map { qTrack ->
+                        val fresh = trackMap[qTrack.id]
+                        if (fresh != null && fresh != qTrack) {
+                            changed = true
+                            fresh
+                        } else {
+                            qTrack
+                        }
+                    }
+                    if (changed) {
+                        _queue.value = updatedQueue
                     }
                 }
             }
@@ -1387,8 +1485,33 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
     }
 
     fun setAnimationsEnabled(enabled: Boolean) {
-        _playerSettings.value = _playerSettings.value.copy(isAnimationsEnabled = enabled)
+        val targetMode = if (enabled) AnimationPerformanceMode.FULL else AnimationPerformanceMode.DISABLED_NON_ESSENTIAL
+        _playerSettings.value = _playerSettings.value.copy(
+            isAnimationsEnabled = enabled,
+            animationPerformanceMode = targetMode
+        )
         persistSettings()
+    }
+
+    fun setAnimationPerformanceMode(mode: AnimationPerformanceMode) {
+        _playerSettings.value = _playerSettings.value.copy(
+            animationPerformanceMode = mode,
+            isAnimationsEnabled = mode != AnimationPerformanceMode.DISABLED_NON_ESSENTIAL
+        )
+        persistSettings()
+    }
+
+    fun setPreferredRefreshRate(option: RefreshRateOption) {
+        val safeOption = DisplayRefreshRateManager.resolveSafeOption(
+            option,
+            displayRefreshRateState.value.supportedOptions
+        )
+        _playerSettings.value = _playerSettings.value.copy(preferredRefreshRate = safeOption)
+        persistSettings()
+    }
+
+    fun refreshPerformanceMetrics() {
+        SoniqPerformanceMonitor.refreshSnapshot(displayRefreshRateState.value.activeRefreshRateHz)
     }
 
     fun setBlurredBackgroundEnabled(enabled: Boolean) {

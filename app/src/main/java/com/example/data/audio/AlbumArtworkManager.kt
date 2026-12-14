@@ -15,6 +15,7 @@ import java.io.FileOutputStream
 import java.net.URI
 import java.security.MessageDigest
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Advanced Offline Album Artwork Engine for SONIQ.
@@ -64,9 +65,24 @@ object AlbumArtworkManager {
         "telegram audio", "bluetooth", "documents", "dcim", "0"
     )
 
-    // In-memory hot lookup cache (cleared automatically on signature change or removal)
-    private val memoryTrackCache = mutableMapOf<String, Pair<String, String>>() // trackId -> (signature, uri)
-    private val memoryAlbumCache = mutableMapOf<String, String>() // verifiedAlbumKey -> uri
+    // Thread-safe bounded in-memory hot lookup caches
+    private const val MAX_MEMORY_CACHE_ENTRIES = 2000
+    private val memoryTrackCache = ConcurrentHashMap<String, Pair<String, String>>() // trackId -> (signature, uri)
+    private val memoryAlbumCache = ConcurrentHashMap<String, String>() // verifiedAlbumKey -> uri
+
+    private fun putMemoryTrack(key: String, value: Pair<String, String>) {
+        if (memoryTrackCache.size >= MAX_MEMORY_CACHE_ENTRIES) {
+            memoryTrackCache.clear()
+        }
+        memoryTrackCache[key] = value
+    }
+
+    private fun putMemoryAlbum(key: String, value: String) {
+        if (memoryAlbumCache.size >= MAX_MEMORY_CACHE_ENTRIES) {
+            memoryAlbumCache.clear()
+        }
+        memoryAlbumCache[key] = value
+    }
 
     /**
      * Resolves accurate album artwork offline using full metadata validation.
@@ -123,7 +139,7 @@ object AlbumArtworkManager {
         val persistedEntry = loadTrackIndex(context, cleanTrackId)
         if (persistedEntry != null && persistedEntry.first == signature) {
             if (persistedEntry.second.isNotBlank() && isArtworkUriAccessible(persistedEntry.second, context)) {
-                memoryTrackCache[cleanTrackId] = persistedEntry
+                putMemoryTrack(cleanTrackId, persistedEntry)
                 return persistedEntry.second
             }
         }
@@ -384,7 +400,7 @@ object AlbumArtworkManager {
         copyImageUriToFile(context, sourceUri, targetFile, MAX_CUSTOM_DIMENSION)
 
         val resultUri = Uri.fromFile(targetFile).toString()
-        memoryAlbumCache[verifiedAlbumKey] = resultUri
+        putMemoryAlbum(verifiedAlbumKey, resultUri)
         saveVerifiedAlbumArtwork(context, verifiedAlbumKey, resultUri)
         memoryTrackCache.clear()
         return resultUri
@@ -626,7 +642,7 @@ object AlbumArtworkManager {
     }
 
     private fun saveTrackIndex(context: Context, cleanTrackId: String, signature: String, uri: String) {
-        memoryTrackCache[cleanTrackId] = signature to uri
+        putMemoryTrack(cleanTrackId, signature to uri)
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putString("$KEY_TRACK_INDEX_PREFIX$cleanTrackId", "$signature\n$uri")
@@ -651,7 +667,7 @@ object AlbumArtworkManager {
     }
 
     private fun saveVerifiedAlbumArtwork(context: Context, verifiedAlbumKey: String, uri: String) {
-        memoryAlbumCache[verifiedAlbumKey] = uri
+        putMemoryAlbum(verifiedAlbumKey, uri)
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putString("$KEY_ALBUM_INDEX_PREFIX$verifiedAlbumKey", uri)

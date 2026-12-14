@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
@@ -32,12 +33,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -71,17 +71,17 @@ fun SearchScreen(
     val neo = MaterialTheme.neoBrutal
     val keyboard = LocalSoftwareKeyboardController.current
 
-    val searchQuery by viewModel.searchQuery.collectAsState()
-    val selectedCategoryIndex by viewModel.searchCategoryIndex.collectAsState()
-    val searchResults by viewModel.searchResults.collectAsState()
-    val allTracks by viewModel.allTracks.collectAsState()
-    val albums by viewModel.albums.collectAsState()
-    val artists by viewModel.artists.collectAsState()
-    val playlists by viewModel.playlists.collectAsState()
-    val playbackState by viewModel.playbackState.collectAsState()
+    val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
+    val selectedCategoryIndex by viewModel.searchCategoryIndex.collectAsStateWithLifecycle()
+    val searchResults by viewModel.searchResults.collectAsStateWithLifecycle()
+    val allTracks by viewModel.allTracks.collectAsStateWithLifecycle()
+    val albums by viewModel.albums.collectAsStateWithLifecycle()
+    val artists by viewModel.artists.collectAsStateWithLifecycle()
+    val playlists by viewModel.playlists.collectAsStateWithLifecycle()
+    val nowPlaying by viewModel.nowPlayingMeta.collectAsStateWithLifecycle()
 
     // Strictly offline local categories — NO Videos tab
-    val categories = listOf("All", "Songs", "Albums", "Artists", "Playlists", "Folders", "Lyrics")
+    val categories = remember { listOf("All", "Songs", "Albums", "Artists", "Playlists", "Folders", "Lyrics") }
 
     var editingArtworkTrack by remember { mutableStateOf<Track?>(null) }
     var addToPlaylistTrack by remember { mutableStateOf<Track?>(null) }
@@ -306,16 +306,17 @@ fun SearchScreen(
                         verticalPadding = 7.dp
                     )
                 }
-                items(matchingSongs, key = { "song_${it.id}" }) { track ->
-                    val isCurrent = playbackState.currentTrack?.id == track.id
+                itemsIndexed(
+                    items = matchingSongs,
+                    key = { _, track -> "song_${track.id}" },
+                    contentType = { _, _ -> "track_row" }
+                ) { idx, track ->
+                    val isCurrent = nowPlaying.currentTrack?.id == track.id
                     TrackItemRow(
                         track = track,
                         isCurrentTrack = isCurrent,
-                        isPlaying = isCurrent && playbackState.isPlaying,
-                        onClick = {
-                            val idx = matchingSongs.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
-                            viewModel.playTrackList(matchingSongs, idx)
-                        },
+                        isPlaying = isCurrent && nowPlaying.isPlaying,
+                        onClick = { viewModel.playTrackList(matchingSongs, idx) },
                         onToggleFavorite = { viewModel.toggleFavorite(track) },
                         onAddToQueue = { viewModel.addToQueue(track) },
                         onPlayNext = { viewModel.playNext(track) },
@@ -346,7 +347,11 @@ fun SearchScreen(
                         verticalPadding = 7.dp
                     )
                 }
-                items(matchingAlbums, key = { "album_${it.title}_${it.artist}" }) { album ->
+                items(
+                    items = matchingAlbums,
+                    key = { "album_${it.title}_${it.artist}" },
+                    contentType = { "album_row" }
+                ) { album ->
                     NeoBrutalCard(
                         modifier = Modifier.fillMaxWidth(),
                         cornerRadius = 5.dp,
@@ -372,6 +377,7 @@ fun SearchScreen(
                                     model = album.coverUrl,
                                     contentDescription = album.title,
                                     shape = RoundedCornerShape(4.dp),
+                                    targetSizePx = 144,
                                     modifier = Modifier.fillMaxSize()
                                 )
                             }
@@ -466,7 +472,14 @@ fun SearchScreen(
                         verticalPadding = 7.dp
                     )
                 }
-                items(matchingPlaylists, key = { "pl_${it.id}" }) { pl ->
+                items(
+                    items = matchingPlaylists,
+                    key = { "pl_${it.id}" },
+                    contentType = { "playlist_row" }
+                ) { pl ->
+                    val plCount = remember(pl.trackIdsJson) {
+                        viewModel.repository.parseTrackIds(pl.trackIdsJson).size
+                    }
                     NeoBrutalCard(
                         modifier = Modifier.fillMaxWidth(),
                         cornerRadius = 5.dp,
@@ -496,7 +509,7 @@ fun SearchScreen(
                                     color = neo.textPrimary
                                 )
                                 Text(
-                                    text = "${viewModel.repository.parseTrackIds(pl.trackIdsJson).size} tracks",
+                                    text = "$plCount tracks",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = neo.textSecondary
                                 )

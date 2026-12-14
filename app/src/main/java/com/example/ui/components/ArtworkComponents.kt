@@ -47,20 +47,24 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.SubcomposeAsyncImage
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.size.Precision
+import coil.size.Size
 import com.example.data.model.Track
 import com.example.ui.theme.liquidGlass
 
 /**
- * High-quality Artwork Composable for SONIQ.
+ * High-performance Artwork Composable for SONIQ.
  *
- * Guarantees square aspect ratio, zero stretching, and renders a stunning
- * theme-adaptive SONIQ Liquid Glass placeholder when artwork is unavailable.
+ * Uses downsampled AsyncImage (no SubcomposeAsyncImage overhead inside LazyColumn)
+ * with explicit pixel target dimensions, RGB_565 decoding, and deterministic cache keys.
  */
 @Composable
 fun SoniqArtworkImage(
@@ -70,6 +74,7 @@ fun SoniqArtworkImage(
     artworkUri: Any? = null,
     shape: Shape = RoundedCornerShape(12.dp),
     iconSize: Dp = 22.dp,
+    targetSizePx: Int = 160,
     onClick: (() -> Unit)? = null
 ) {
     val theme = MaterialTheme.liquidGlass
@@ -87,30 +92,56 @@ fun SoniqArtworkImage(
     Box(
         modifier = modifier
             .clip(shape)
-            .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier),
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
         contentAlignment = Alignment.Center
     ) {
         if (hasValidModel) {
-            SubcomposeAsyncImage(
-                model = effectiveModel,
+            val context = LocalContext.current
+            var imageLoaded by remember(effectiveModel) { mutableStateOf(false) }
+            val safePx = targetSizePx.coerceIn(64, 1024)
+            val request = remember(context, effectiveModel, safePx) {
+                val keyBase = effectiveModel.toString()
+                ImageRequest.Builder(context)
+                    .data(effectiveModel)
+                    .size(Size(safePx, safePx))
+                    .precision(Precision.INEXACT)
+                    .allowRgb565(true)
+                    .crossfade(false)
+                    .memoryCacheKey("${keyBase}_$safePx")
+                    .diskCacheKey(keyBase)
+                    .build()
+            }
+
+            if (!imageLoaded) {
+                SoniqArtworkPlaceholder(
+                    shape = shape,
+                    iconSize = iconSize,
+                    isDark = isDark,
+                    primaryColor = primaryColor
+                )
+            }
+
+            AsyncImage(
+                model = request,
                 contentDescription = contentDescription,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
-                loading = {
-                    SoniqArtworkPlaceholder(shape = shape, iconSize = iconSize, isDark = isDark, primaryColor = primaryColor)
-                },
-                error = {
-                    SoniqArtworkPlaceholder(shape = shape, iconSize = iconSize, isDark = isDark, primaryColor = primaryColor)
-                }
+                onSuccess = { imageLoaded = true },
+                onError = { imageLoaded = false }
             )
         } else {
-            SoniqArtworkPlaceholder(shape = shape, iconSize = iconSize, isDark = isDark, primaryColor = primaryColor)
+            SoniqArtworkPlaceholder(
+                shape = shape,
+                iconSize = iconSize,
+                isDark = isDark,
+                primaryColor = primaryColor
+            )
         }
     }
 }
 
 /**
- * Beautiful default SONIQ placeholder with liquid glass refraction and glowing audio glyph.
+ * Lightweight default SONIQ placeholder with crisp theme-adaptive music glyph.
  */
 @Composable
 fun SoniqArtworkPlaceholder(

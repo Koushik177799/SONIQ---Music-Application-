@@ -50,6 +50,8 @@ import androidx.compose.ui.unit.sp
 import com.example.data.model.Track
 import com.example.ui.theme.neoBrutal
 
+private val TrackArtShape = RoundedCornerShape(3.dp)
+
 /**
  * Retro-Pop Neo-Brutalist Song Card matching Reference #1 (Home) & Reference #5 (Search).
  *
@@ -117,16 +119,17 @@ fun TrackItemRow(
             Box(
                 modifier = Modifier
                     .size(46.dp)
-                    .clip(RoundedCornerShape(3.dp))
-                    .border(1.8.dp, neo.border, RoundedCornerShape(3.dp)),
+                    .clip(TrackArtShape)
+                    .border(1.8.dp, neo.border, TrackArtShape),
                 contentAlignment = Alignment.Center
             ) {
                 SoniqArtworkImage(
                     model = track.coverUrl,
                     contentDescription = "Cover for ${track.title}",
                     modifier = Modifier.size(46.dp),
-                    shape = RoundedCornerShape(3.dp),
-                    iconSize = 20.dp
+                    shape = TrackArtShape,
+                    iconSize = 20.dp,
+                    targetSizePx = 144
                 )
                 if (isCurrentTrack && isPlaying) {
                     Box(
@@ -193,11 +196,12 @@ fun TrackItemRow(
                     )
                 }
 
-                DropdownMenu(
-                    expanded = showMenu,
-                    onDismissRequest = { showMenu = false },
-                    modifier = Modifier.background(neo.card)
-                ) {
+                if (showMenu) {
+                    DropdownMenu(
+                        expanded = showMenu,
+                        onDismissRequest = { showMenu = false },
+                        modifier = Modifier.background(neo.card)
+                    ) {
                     DropdownMenuItem(
                         text = {
                             Text(
@@ -330,6 +334,7 @@ fun TrackItemRow(
                                 showMenu = false
                             }
                         )
+                    }
                     }
                 }
             }
