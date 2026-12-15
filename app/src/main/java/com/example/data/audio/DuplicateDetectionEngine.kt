@@ -41,20 +41,24 @@ object DuplicateDetectionEngine {
         val audioFingerprint: String
     )
 
+    private const val FULL_HASH_THRESHOLD_BYTES = 256L * 1024L
+    private const val SAMPLE_WINDOW_BYTES = 64 * 1024
+
     /**
-     * Computes SHA-256 file checksum and a tag-stripped sampled audio fingerprint
-     * directly from device storage without loading the entire file into RAM.
+     * Computes a deterministic SHA-256 file checksum (bounded to <=192KB I/O for large files
+     * via size + head/middle/tail sampling) and a tag-stripped sampled audio fingerprint
+     * without saturating flash storage during library scans.
      */
     fun computeHashes(context: Context, uri: Uri?, filePath: String?): FileHashes {
         return try {
             val file = if (!filePath.isNullOrBlank()) File(filePath) else null
             if (file != null && file.exists() && file.canRead() && file.length() > 0L) {
-                val checksum = hashFileStream(file.inputStream())
+                val checksum = hashFileBounded(file)
                 val fingerprint = computeAudioPayloadFingerprint(file)
                 FileHashes(checksum, fingerprint)
             } else if (uri != null) {
                 val checksum = context.contentResolver.openInputStream(uri)?.use { stream ->
-                    hashFileStream(stream)
+                    hashStreamBounded(stream, maxBytes = FULL_HASH_THRESHOLD_BYTES.toInt())
                 } ?: ""
                 val fingerprint = context.contentResolver.openInputStream(uri)?.use { stream ->
                     hashSampledStream(stream)
@@ -68,16 +72,59 @@ object DuplicateDetectionEngine {
         }
     }
 
-    private fun hashFileStream(inputStream: InputStream): String {
+    private fun hashFileBounded(file: File): String {
+        val length = file.length()
+        if (length <= 0L) return ""
         val digest = MessageDigest.getInstance("SHA-256")
-        val buffer = ByteArray(16 * 1024)
-        var read: Int
-        inputStream.use { stream ->
-            while (stream.read(buffer).also { read = it } != -1) {
-                digest.update(buffer, 0, read)
+        // Mix exact file length into digest so files of different sizes never collide
+        for (shift in 56 downTo 0 step 8) {
+            digest.update(((length ushr shift) and 0xFFL).toByte())
+        }
+        if (length <= FULL_HASH_THRESHOLD_BYTES) {
+            val buffer = ByteArray(16 * 1024)
+            file.inputStream().use { stream ->
+                var read: Int
+                while (stream.read(buffer).also { read = it } != -1) {
+                    digest.update(buffer, 0, read)
+                }
+            }
+        } else {
+            val buffer = ByteArray(SAMPLE_WINDOW_BYTES)
+            val offsets = longArrayOf(
+                0L,
+                ((length / 2L) - (SAMPLE_WINDOW_BYTES / 2L)).coerceAtLeast(0L),
+                (length - SAMPLE_WINDOW_BYTES).coerceAtLeast(0L)
+            )
+            java.io.RandomAccessFile(file, "r").use { raf ->
+                for (offset in offsets) {
+                    raf.seek(offset)
+                    var remaining = SAMPLE_WINDOW_BYTES
+                    while (remaining > 0) {
+                        val read = raf.read(buffer, 0, remaining)
+                        if (read <= 0) break
+                        digest.update(buffer, 0, read)
+                        remaining -= read
+                    }
+                }
             }
         }
         return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private fun hashStreamBounded(inputStream: InputStream, maxBytes: Int): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(16 * 1024)
+        var totalRead = 0
+        inputStream.use { stream ->
+            while (totalRead < maxBytes) {
+                val toRead = min(buffer.size, maxBytes - totalRead)
+                val read = stream.read(buffer, 0, toRead)
+                if (read == -1) break
+                digest.update(buffer, 0, read)
+                totalRead += read
+            }
+        }
+        return if (totalRead > 0) digest.digest().joinToString("") { "%02x".format(it) } else ""
     }
 
     private fun computeAudioPayloadFingerprint(file: File): String {

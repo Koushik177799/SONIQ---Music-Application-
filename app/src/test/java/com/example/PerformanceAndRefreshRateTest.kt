@@ -12,18 +12,27 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.Modifier
 import androidx.room.Room
+import androidx.room.withTransaction
 import androidx.test.core.app.ApplicationProvider
+import com.example.data.audio.AudioEngine
 import com.example.data.audio.DuplicateDetectionEngine
 import com.example.data.audio.PlaybackState
 import com.example.data.audio.TrackSorter
 import com.example.data.local.AppDatabase
 import com.example.data.model.AnimationPerformanceMode
 import com.example.data.model.HomeSortOption
+import com.example.data.model.ListeningHistoryItem
 import com.example.data.model.PlayerSettings
 import com.example.data.model.RefreshRateOption
 import com.example.data.model.Track
 import com.example.data.repository.SettingsRepository
+import com.example.ui.components.TrackItemRow
 import com.example.ui.screens.settings.SettingsScreen
 import com.example.ui.theme.SoniqTheme
 import com.example.ui.viewmodel.NowPlayingMeta
@@ -31,6 +40,8 @@ import com.example.ui.viewmodel.SoniqViewModel
 import com.example.util.DisplayModeSpec
 import com.example.util.DisplayRefreshRateManager
 import com.example.util.SoniqPerformanceMonitor
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -39,12 +50,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w412dp-h915dp")
@@ -377,5 +391,194 @@ class PerformanceAndRefreshRateTest {
 
         composeRule.onNodeWithTag("perf_refresh_btn").performClick()
         composeRule.waitForIdle()
+    }
+
+    // ── 6. Deep Root-Cause Regression Tests (Zero-Storm DB, Visualizer, Hashing, Rows) ──
+
+    @Test
+    fun testListeningHistoryWriteDoesNotInvalidateTracksTable() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val db = Room.inMemoryDatabaseBuilder(app, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val trackDao = db.trackDao()
+            val historyDao = db.historyDao()
+            trackDao.insertTracks(generateTracks(200))
+
+            val trackEmissions = AtomicInteger(0)
+            val collector = launch(Dispatchers.Default) {
+                trackDao.getAllTracks().distinctUntilChanged().collect {
+                    trackEmissions.incrementAndGet()
+                }
+            }
+
+            // Wait for initial tracks emission
+            var waited = 0
+            while (trackEmissions.get() == 0 && waited < 40) {
+                delay(25L)
+                waited++
+            }
+            assertEquals(1, trackEmissions.get())
+
+            // Simulate playing 10 consecutive songs (writing ONLY listening_history, never mutating tracks)
+            for (i in 0 until 10) {
+                historyDao.insertHistory(ListeningHistoryItem(trackId = "bench_track_$i"))
+            }
+            delay(150L)
+
+            // tracks table MUST NOT have re-emitted (0 full-library reload storms on song play!)
+            assertEquals(1, trackEmissions.get())
+            assertTrue(historyDao.getRecentHistory().first().size >= 10)
+            collector.cancel()
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun testAtomicScanTransactionEmitsOnceForChunkedBatchWrites() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val db = Room.inMemoryDatabaseBuilder(app, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val trackDao = db.trackDao()
+            val tracks = generateTracks(2_500)
+            val emissions = AtomicInteger(0)
+
+            val collector = launch(Dispatchers.Default) {
+                trackDao.getAllTracks().distinctUntilChanged().collect { list ->
+                    if (list.isNotEmpty()) emissions.incrementAndGet()
+                }
+            }
+            delay(50L)
+
+            val startNs = System.nanoTime()
+            db.withTransaction {
+                tracks.chunked(250).forEach { batch ->
+                    trackDao.insertTracks(batch)
+                }
+            }
+            val elapsedMs = (System.nanoTime() - startNs) / 1_000_000.0
+
+            var waited = 0
+            while (emissions.get() == 0 && waited < 40) {
+                delay(25L)
+                waited++
+            }
+            delay(100L)
+
+            // 10 chunked inserts inside 1 transaction MUST fire only 1 non-empty table emission
+            assertEquals(1, emissions.get())
+            assertEquals(2_500, trackDao.getTrackCount())
+            println("BENCHMARK_ATOMIC_TX_2500_MS=$elapsedMs emissions=${emissions.get()}")
+            collector.cancel()
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun testBoundedFileHashingIsFastAndAccurateOnMultiMegabyteFiles() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val tmpDir = File(app.cacheDir, "hash_bench_${System.nanoTime()}").apply { mkdirs() }
+        try {
+            val fileA = File(tmpDir, "track_a.flac")
+            val fileB = File(tmpDir, "track_b_copy.flac")
+            val fileC = File(tmpDir, "track_c_modified.flac")
+
+            val payload = ByteArray(2 * 1024 * 1024) { idx -> ((idx * 31) and 0xFF).toByte() }
+            fileA.writeBytes(payload)
+            fileB.writeBytes(payload)
+            val modified = payload.copyOf()
+            modified[modified.lastIndex - 128] = (modified[modified.lastIndex - 128].toInt() xor 0xFF).toByte()
+            fileC.writeBytes(modified)
+
+            val startNs = System.nanoTime()
+            val hashA = DuplicateDetectionEngine.computeHashes(app, null, fileA.absolutePath)
+            val hashB = DuplicateDetectionEngine.computeHashes(app, null, fileB.absolutePath)
+            val hashC = DuplicateDetectionEngine.computeHashes(app, null, fileC.absolutePath)
+            val elapsedMs = (System.nanoTime() - startNs) / 1_000_000.0
+
+            assertTrue(hashA.fileChecksum.isNotBlank())
+            assertEquals("Identical 2MB files must share identical checksum", hashA.fileChecksum, hashB.fileChecksum)
+            assertNotEquals("Modified tail byte must yield distinct checksum", hashA.fileChecksum, hashC.fileChecksum)
+            assertTrue("3x 2MB bounded hashes took ${elapsedMs}ms (limit 1500ms)", elapsedMs < 1500.0)
+            println("BENCHMARK_BOUNDED_HASH_3X2MB_MS=$elapsedMs")
+        } finally {
+            tmpDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun testVisualizerParksWithZeroCpuTicksWhenUnobserved() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val engine = AudioEngine(app)
+        try {
+            // Put engine into playing state with NO UI observing visualizerAmplitudes
+            engine.resume()
+            delay(250L)
+            assertEquals(
+                "Visualizer must perform 0 computations when no UI subscribes to visualizerAmplitudes",
+                0L,
+                engine.visualizerComputeTicks
+            )
+
+            // Attach an active subscriber (e.g., FullPlayer visualizer visible)
+            val collector = launch(Dispatchers.Default) {
+                engine.visualizerAmplitudes.collect { }
+            }
+            delay(220L)
+            assertTrue(
+                "Visualizer must resume computing once a UI observer attaches (ticks=${engine.visualizerComputeTicks})",
+                engine.visualizerComputeTicks > 0L
+            )
+            collector.cancel()
+        } finally {
+            engine.release()
+        }
+    }
+
+    @Test
+    fun testTrackItemRowComposesCleanlyWithoutRecompositionStorms() {
+        val tracks = generateTracks(40)
+        val recompositionCounts = mutableMapOf<String, Int>()
+        var clickedTrackId: String? = null
+
+        composeRule.setContent {
+            SoniqTheme {
+                LazyColumn(modifier = Modifier.fillMaxSize()) {
+                    items(tracks, key = { it.id }, contentType = { "track_row" }) { track ->
+                        SideEffect {
+                            recompositionCounts[track.id] = (recompositionCounts[track.id] ?: 0) + 1
+                        }
+                        TrackItemRow(
+                            track = track,
+                            isCurrentTrack = track.id == "bench_track_0",
+                            isPlaying = true,
+                            onClick = { clickedTrackId = track.id },
+                            onToggleFavorite = {},
+                            onAddToQueue = {},
+                            onPlayNext = {},
+                            onAddToPlaylist = {}
+                        )
+                    }
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        // Every visible row should compose only once (no mid-scroll imageLoaded state flip!)
+        val maxCompositionsPerRow = recompositionCounts.values.maxOrNull() ?: 0
+        assertTrue(
+            "Visible rows should compose <= 2 times on initial settle, saw $maxCompositionsPerRow",
+            maxCompositionsPerRow <= 2
+        )
+
+        // Verify primary row click & overflow menu button stay functional
+        composeRule.onNodeWithTag("track_row_bench_track_0").performClick()
+        assertEquals("bench_track_0", clickedTrackId)
+        composeRule.onNodeWithTag("track_more_btn_bench_track_0").assertIsDisplayed()
     }
 }

@@ -74,10 +74,6 @@ fun SearchScreen(
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val selectedCategoryIndex by viewModel.searchCategoryIndex.collectAsStateWithLifecycle()
     val searchResults by viewModel.searchResults.collectAsStateWithLifecycle()
-    val allTracks by viewModel.allTracks.collectAsStateWithLifecycle()
-    val albums by viewModel.albums.collectAsStateWithLifecycle()
-    val artists by viewModel.artists.collectAsStateWithLifecycle()
-    val playlists by viewModel.playlists.collectAsStateWithLifecycle()
     val nowPlaying by viewModel.nowPlayingMeta.collectAsStateWithLifecycle()
 
     // Strictly offline local categories — NO Videos tab
@@ -223,50 +219,8 @@ fun SearchScreen(
 
         // ── Search Content States ──────────────────────────────────────────────
         if (q.isEmpty()) {
-            item {
-                NeoBrutalCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 6.dp),
-                    cornerRadius = 5.dp
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(54.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(neo.yellow)
-                                .border(2.dp, neo.border, RoundedCornerShape(14.dp)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Search,
-                                contentDescription = null,
-                                tint = neo.onYellow,
-                                modifier = Modifier.size(28.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(14.dp))
-                        Text(
-                            text = "Search Your Offline Library",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                            color = neo.textPrimary,
-                            textAlign = TextAlign.Center
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "Instantly filter ${allTracks.size} songs, ${albums.size} albums, ${artists.size} artists, ${playlists.size} playlists, folders & lyrics.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = neo.textSecondary,
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                }
+            item(key = "search_empty_summary") {
+                EmptySearchSummaryCard(viewModel = viewModel)
             }
         } else if (!hasAnyResults) {
             item {
@@ -356,7 +310,7 @@ fun SearchScreen(
                         modifier = Modifier.fillMaxWidth(),
                         cornerRadius = 5.dp,
                         onClick = {
-                            val tracks = allTracks.filter { it.album == album.title }
+                            val tracks = viewModel.allTracks.value.filter { it.album == album.title }
                             if (tracks.isNotEmpty()) viewModel.playTrackList(tracks)
                         }
                     ) {
@@ -366,21 +320,15 @@ fun SearchScreen(
                                 .padding(12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(50.dp)
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .border(1.8.dp, neo.border, RoundedCornerShape(4.dp)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                SoniqArtworkImage(
-                                    model = album.coverUrl,
-                                    contentDescription = album.title,
-                                    shape = RoundedCornerShape(4.dp),
-                                    targetSizePx = 144,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
+                            SoniqArtworkImage(
+                                model = album.coverUrl,
+                                contentDescription = album.title,
+                                targetSizePx = 128,
+                                borderColor = neo.border,
+                                borderWidth = 1.8.dp,
+                                clipToShape = false,
+                                modifier = Modifier.size(50.dp)
+                            )
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
@@ -421,7 +369,7 @@ fun SearchScreen(
                         modifier = Modifier.fillMaxWidth(),
                         cornerRadius = 5.dp,
                         onClick = {
-                            val tracks = allTracks.filter { it.artist == artist.name }
+                            val tracks = viewModel.allTracks.value.filter { it.artist == artist.name }
                             if (tracks.isNotEmpty()) viewModel.playTrackList(tracks)
                         }
                     ) {
@@ -537,7 +485,7 @@ fun SearchScreen(
                         modifier = Modifier.fillMaxWidth(),
                         cornerRadius = 5.dp,
                         onClick = {
-                            val tracks = allTracks.filter { it.folderPath == folder.path }
+                            val tracks = viewModel.allTracks.value.filter { it.folderPath == folder.path }
                             if (tracks.isNotEmpty()) viewModel.playTrackList(tracks)
                         }
                     ) {
@@ -578,6 +526,7 @@ fun SearchScreen(
     }
 
     addToPlaylistTrack?.let { track ->
+        val playlists by viewModel.playlists.collectAsStateWithLifecycle()
         AddToPlaylistDialog(
             track = track,
             playlists = playlists,
@@ -604,5 +553,58 @@ fun SearchScreen(
                 editingArtworkTrack = null
             }
         )
+    }
+}
+
+@Composable
+private fun EmptySearchSummaryCard(viewModel: SoniqViewModel) {
+    val neo = MaterialTheme.neoBrutal
+    val allTracks by viewModel.allTracks.collectAsStateWithLifecycle()
+    val albums by viewModel.albums.collectAsStateWithLifecycle()
+    val artists by viewModel.artists.collectAsStateWithLifecycle()
+    val playlists by viewModel.playlists.collectAsStateWithLifecycle()
+
+    NeoBrutalCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp),
+        cornerRadius = 5.dp
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(54.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(neo.yellow)
+                    .border(2.dp, neo.border, RoundedCornerShape(14.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Search,
+                    contentDescription = null,
+                    tint = neo.onYellow,
+                    modifier = Modifier.size(28.dp)
+                )
+            }
+            Spacer(modifier = Modifier.height(14.dp))
+            Text(
+                text = "Search Your Offline Library",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                color = neo.textPrimary,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "Instantly filter ${allTracks.size} songs, ${albums.size} albums, ${artists.size} artists, ${playlists.size} playlists, folders & lyrics.",
+                style = MaterialTheme.typography.bodySmall,
+                color = neo.textSecondary,
+                textAlign = TextAlign.Center
+            )
+        }
     }
 }

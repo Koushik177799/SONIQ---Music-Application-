@@ -1,8 +1,6 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,7 +38,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -51,6 +48,7 @@ import com.example.data.model.Track
 import com.example.ui.theme.neoBrutal
 
 private val TrackArtShape = RoundedCornerShape(3.dp)
+private val PlayingOverlayBg = Color(0x80000000)
 
 /**
  * Retro-Pop Neo-Brutalist Song Card matching Reference #1 (Home) & Reference #5 (Search).
@@ -80,21 +78,64 @@ fun TrackItemRow(
     onMoveUp: (() -> Unit)? = null,
     onMoveDown: (() -> Unit)? = null,
     hideTrackLabel: String = "Hide this song",
+    artworkSizeDp: Int = 46,
+    songCardStyle: com.example.data.model.SongCardStyle = com.example.data.model.SongCardStyle.NEO_BRUTAL,
     modifier: Modifier = Modifier
 ) {
     var showMenu by remember { mutableStateOf(false) }
     val neo = MaterialTheme.neoBrutal
+    val typography = MaterialTheme.typography
 
-    val cardBg = if (isCurrentTrack) {
-        neo.buttonBg.copy(alpha = 0.14f).let { tint ->
+    val cardBg = remember(isCurrentTrack, neo.buttonBg, neo.card) {
+        if (isCurrentTrack) {
+            val a = 0.14f
             Color(
-                red = tint.red * tint.alpha + neo.card.red * (1f - tint.alpha),
-                green = tint.green * tint.alpha + neo.card.green * (1f - tint.alpha),
-                blue = tint.blue * tint.alpha + neo.card.blue * (1f - tint.alpha),
+                red = neo.buttonBg.red * a + neo.card.red * (1f - a),
+                green = neo.buttonBg.green * a + neo.card.green * (1f - a),
+                blue = neo.buttonBg.blue * a + neo.card.blue * (1f - a),
                 alpha = 1f
             )
+        } else {
+            neo.card
         }
-    } else neo.card
+    }
+    val subtitle = remember(track.artist, track.album) { "${track.artist} • ${track.album}" }
+    val titleStyle = remember(typography) {
+        typography.titleSmall.copy(
+            fontWeight = FontWeight.ExtraBold,
+            fontSize = 14.5.sp
+        )
+    }
+    val subtitleStyle = remember(typography) {
+        typography.bodySmall.copy(
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium
+        )
+    }
+
+    val effectiveArtSize = artworkSizeDp.coerceIn(36, 72).dp
+    val cardCorner = when (songCardStyle) {
+        com.example.data.model.SongCardStyle.NEO_BRUTAL -> neo.cornerRadius
+        com.example.data.model.SongCardStyle.COMPACT_MINIMAL -> 4.dp
+        com.example.data.model.SongCardStyle.ELEVATED_ROUNDED -> 14.dp
+        com.example.data.model.SongCardStyle.OUTLINED_FLAT -> 8.dp
+    }
+    val cardBorderW = when (songCardStyle) {
+        com.example.data.model.SongCardStyle.COMPACT_MINIMAL -> 1.dp
+        com.example.data.model.SongCardStyle.OUTLINED_FLAT -> 1.5.dp
+        else -> neo.borderWidth
+    }
+    val cardShadowX = when (songCardStyle) {
+        com.example.data.model.SongCardStyle.NEO_BRUTAL -> neo.shadowOffsetX
+        com.example.data.model.SongCardStyle.ELEVATED_ROUNDED -> 1.5.dp
+        else -> 0.dp
+    }
+    val cardShadowY = when (songCardStyle) {
+        com.example.data.model.SongCardStyle.NEO_BRUTAL -> neo.shadowOffsetY
+        com.example.data.model.SongCardStyle.ELEVATED_ROUNDED -> 2.dp
+        else -> 0.dp
+    }
+    val rowVerticalPad = if (songCardStyle == com.example.data.model.SongCardStyle.COMPACT_MINIMAL) 5.dp else 8.dp
 
     NeoBrutalCard(
         modifier = modifier
@@ -103,39 +144,39 @@ fun TrackItemRow(
         backgroundColor = cardBg,
         borderColor = neo.border,
         shadowColor = neo.shadow,
-        cornerRadius = 5.dp,
-        borderWidth = 2.dp,
-        shadowOffsetX = 2.5.dp,
-        shadowOffsetY = 3.dp,
+        cornerRadius = cardCorner,
+        borderWidth = cardBorderW,
+        shadowOffsetX = cardShadowX,
+        shadowOffsetY = cardShadowY,
         onClick = onClick
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 8.dp),
+                .padding(horizontal = 10.dp, vertical = rowVerticalPad),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Left: Crisp Square Album Artwork with black outline
+            // Left: Crisp Square Album Artwork (single-pass border, zero double GPU clip)
             Box(
-                modifier = Modifier
-                    .size(46.dp)
-                    .clip(TrackArtShape)
-                    .border(1.8.dp, neo.border, TrackArtShape),
+                modifier = Modifier.size(effectiveArtSize),
                 contentAlignment = Alignment.Center
             ) {
                 SoniqArtworkImage(
                     model = track.coverUrl,
                     contentDescription = "Cover for ${track.title}",
-                    modifier = Modifier.size(46.dp),
+                    modifier = Modifier.size(effectiveArtSize),
                     shape = TrackArtShape,
                     iconSize = 20.dp,
-                    targetSizePx = 144
+                    targetSizePx = 128,
+                    borderColor = neo.border,
+                    borderWidth = 1.6.dp,
+                    clipToShape = false
                 )
                 if (isCurrentTrack && isPlaying) {
                     Box(
                         modifier = Modifier
-                            .size(46.dp)
-                            .background(Color.Black.copy(alpha = 0.50f)),
+                            .size(effectiveArtSize)
+                            .background(PlayingOverlayBg),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -159,21 +200,15 @@ fun TrackItemRow(
             ) {
                 Text(
                     text = track.title,
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 14.5.sp
-                    ),
+                    style = titleStyle,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     color = if (isCurrentTrack) neo.buttonBg else neo.textPrimary
                 )
                 Spacer(modifier = Modifier.height(1.5.dp))
                 Text(
-                    text = "${track.artist} • ${track.album}",
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium
-                    ),
+                    text = subtitle,
+                    style = subtitleStyle,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     color = neo.textSecondary

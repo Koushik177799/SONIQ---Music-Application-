@@ -72,6 +72,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -84,6 +85,11 @@ import com.example.data.audio.PlaybackState
 import com.example.data.audio.RepeatMode
 import com.example.data.model.AnimationPerformanceMode
 import com.example.data.model.ArtworkStyle
+import com.example.data.model.FullPlayerLayoutStyle
+import com.example.data.model.PlaybackControlArrangement
+import com.example.data.model.PlayerBackgroundStyle
+import com.example.data.model.PlayerButtonShape
+import com.example.data.model.PlayerCustomizationSettings
 import com.example.data.model.Track
 import com.example.ui.components.AddToPlaylistDialog
 import com.example.ui.components.ManualArtworkEditorDialog
@@ -96,6 +102,7 @@ import com.example.ui.components.SyncedLyricsView
 import com.example.ui.components.VisualizerView
 import com.example.ui.components.neoBrutalSurface
 import com.example.ui.theme.LocalAnimationPerformanceMode
+import com.example.ui.theme.SoniqThemeEngine
 import com.example.ui.theme.neoBrutal
 import com.example.ui.viewmodel.SoniqViewModel
 import java.util.Locale
@@ -152,10 +159,27 @@ fun FullPlayerScreen(
         selectedViewMode = 0
     }
 
-    // Only spin vinyl animation when vinyl style is active, playing, AND full animations are enabled
-    val shouldSpinVinyl = settings.artworkStyle == ArtworkStyle.VINYL &&
+    val playerCust = settings.playerCustomization
+    val granularAnim = settings.granularAnimations
+    val effectiveArtworkStyle = if (playerCust.layoutStyle == FullPlayerLayoutStyle.VINYL_STUDIO) {
+        ArtworkStyle.VINYL
+    } else {
+        settings.artworkStyle
+    }
+
+    // Open directly in lyrics mode when Full-Screen Lyrics layout is chosen
+    LaunchedEffect(playerCust.layoutStyle) {
+        if (playerCust.layoutStyle == FullPlayerLayoutStyle.FULLSCREEN_LYRICS && initialMode == 0) {
+            selectedViewMode = 1
+        }
+    }
+
+    // Only spin vinyl animation when vinyl style is active, playing, AND full/artwork animations are enabled
+    val shouldSpinVinyl = effectiveArtworkStyle == ArtworkStyle.VINYL &&
         playbackState.isPlaying &&
         animMode == AnimationPerformanceMode.FULL &&
+        granularAnim.albumArtworkAnimations &&
+        playerCust.playerAnimationsEnabled &&
         selectedViewMode == 0
     val vinylRotation = if (shouldSpinVinyl) {
         val infiniteTransition = rememberInfiniteTransition(label = "vinyl_spin")
@@ -171,10 +195,25 @@ fun FullPlayerScreen(
         angle
     } else 0f
 
+    val bgModifier = when (playerCust.backgroundStyle) {
+        PlayerBackgroundStyle.SOLID_THEME -> Modifier.background(neo.background)
+        PlayerBackgroundStyle.ARTWORK_GRADIENT -> Modifier.background(
+            Brush.verticalGradient(
+                listOf(neo.buttonBg.copy(alpha = 0.24f), neo.background, neo.card)
+            )
+        )
+        PlayerBackgroundStyle.AMBIENT_GLOW -> Modifier.background(
+            Brush.verticalGradient(
+                listOf(neo.yellow.copy(alpha = 0.22f), neo.background, neo.buttonBg.copy(alpha = 0.14f))
+            )
+        )
+        PlayerBackgroundStyle.AMOLED_PURE -> Modifier.background(Color.Black)
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(neo.background)
+            .then(bgModifier)
             .statusBarsPadding()
             .navigationBarsPadding()
             .testTag("full_player_screen")
@@ -264,7 +303,8 @@ fun FullPlayerScreen(
                         onImportLyrics = { text ->
                             viewModel.importManualLyrics(currentTrack.id, text)
                         },
-                        showToolbar = true
+                        showToolbar = true,
+                        animateLyrics = granularAnim.lyricsAnimations
                     )
                 }
             }
@@ -375,15 +415,26 @@ fun FullPlayerScreen(
 
             else -> {
                 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-                // CLASSIC FULL PLAYER (KOMI STORE Retro-Industrial Layout)
+                // CUSTOMIZABLE FULL PLAYER (Supports all 6 FullPlayerLayoutStyles)
                 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                     val availH = maxHeight
                     val availW = maxWidth
-                    val isCompact = availH < 670.dp
-                    val artSize = min(availW.value * 0.68f, availH.value * 0.30f)
+                    val isCompact = availH < 670.dp || playerCust.layoutStyle == FullPlayerLayoutStyle.COMPACT_CARD
+                    val widthFactor = playerCust.artworkSizeFraction.coerceIn(0.55f, 0.92f)
+                    val heightCapFactor = if (playerCust.layoutStyle == FullPlayerLayoutStyle.SPOTIFY_IMMERSIVE) 0.36f else 0.30f
+                    val artSize = min(availW.value * widthFactor, availH.value * heightCapFactor)
                         .dp
-                        .coerceIn(140.dp, 275.dp)
+                        .coerceIn(136.dp, 310.dp)
+                    val artCornerDp = playerCust.artworkCornerRadiusDp.coerceIn(0, 32).dp
+                    val primaryBtnColor = SoniqThemeEngine.parseHexColorOrNull(playerCust.buttonColorHex) ?: neo.buttonBg
+                    val primaryBtnContent = SoniqThemeEngine.accessibleForegroundOn(primaryBtnColor)
+                    val btnCorner = when (playerCust.buttonShape) {
+                        PlayerButtonShape.RECTANGULAR -> 4.dp
+                        PlayerButtonShape.ROUNDED_SQUARE -> 12.dp
+                        PlayerButtonShape.PILL -> 22.dp
+                        PlayerButtonShape.CIRCLE -> 999.dp
+                    }
 
                     Column(
                         modifier = Modifier
@@ -402,7 +453,7 @@ fun FullPlayerScreen(
                         ) {
                             NeoBrutalIconButton(
                                 onClick = onClose,
-                                cornerRadius = 5.dp,
+                                cornerRadius = btnCorner.coerceAtMost(24.dp),
                                 modifier = Modifier.testTag("full_player_minimize_btn")
                             ) {
                                 Icon(
@@ -420,7 +471,7 @@ fun FullPlayerScreen(
                                     backgroundColor = neo.yellow,
                                     textColor = neo.onYellow,
                                     fontSize = 11,
-                                    cornerRadius = 4.dp,
+                                    cornerRadius = neo.cornerRadius,
                                     horizontalPadding = 10.dp,
                                     verticalPadding = 6.dp,
                                     onClick = { viewModel.openSleepTimerSheet() },
@@ -432,7 +483,7 @@ fun FullPlayerScreen(
                                     backgroundColor = neo.card,
                                     textColor = neo.textPrimary,
                                     fontSize = 11,
-                                    cornerRadius = 4.dp,
+                                    cornerRadius = neo.cornerRadius,
                                     horizontalPadding = 10.dp,
                                     verticalPadding = 5.dp
                                 )
@@ -440,7 +491,7 @@ fun FullPlayerScreen(
 
                             NeoBrutalIconButton(
                                 onClick = { showOverflowMenu = true },
-                                cornerRadius = 5.dp,
+                                cornerRadius = btnCorner.coerceAtMost(24.dp),
                                 modifier = Modifier.testTag("full_player_more_btn")
                             ) {
                                 Icon(
@@ -452,43 +503,74 @@ fun FullPlayerScreen(
                             }
                         }
 
-                        // Crisp Rectangular / Selected Album Artwork with Thick Ink Border & Offset Shadow
+                        // Album Artwork obeying layoutStyle, artworkSizeFraction & artworkCornerRadiusDp
                         NeoBrutalArtworkBox(
                             currentTrack = currentTrack,
-                            artworkStyle = settings.artworkStyle,
+                            artworkStyle = effectiveArtworkStyle,
                             isPlaying = playbackState.isPlaying,
                             vinylRotation = vinylRotation,
                             size = artSize,
+                            cornerRadius = artCornerDp,
                             onClick = { selectedViewMode = 1 }
                         )
 
-                        // Title Badge + Artist + Album Name Subtitle
+                        // Title + Artist + Album Name adapting to Apple/Spotify/KOMI layout style
+                        val isMinimalTitle = playerCust.layoutStyle == FullPlayerLayoutStyle.APPLE_MINIMAL ||
+                            playerCust.layoutStyle == FullPlayerLayoutStyle.SPOTIFY_IMMERSIVE
+                        val titleAlign = if (playerCust.layoutStyle == FullPlayerLayoutStyle.SPOTIFY_IMMERSIVE) {
+                            Alignment.Start
+                        } else {
+                            Alignment.CenterHorizontally
+                        }
+                        val textAlignMode = if (playerCust.layoutStyle == FullPlayerLayoutStyle.SPOTIFY_IMMERSIVE) {
+                            TextAlign.Start
+                        } else {
+                            TextAlign.Center
+                        }
+
                         Column(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalAlignment = Alignment.CenterHorizontally
+                            horizontalAlignment = titleAlign
                         ) {
-                            NeoBrutalPillBadge(
-                                text = currentTrack.title,
-                                backgroundColor = neo.yellow,
-                                textColor = neo.onYellow,
-                                fontSize = if (isCompact) 16 else 18,
-                                cornerRadius = 4.dp,
-                                horizontalPadding = 18.dp,
-                                verticalPadding = 8.dp,
-                                modifier = Modifier.testTag("full_player_title_pill")
-                            )
+                            if (isMinimalTitle) {
+                                Text(
+                                    text = currentTrack.title,
+                                    style = MaterialTheme.typography.titleLarge.copy(
+                                        fontWeight = if (playerCust.titleBold) FontWeight.Black else FontWeight.SemiBold,
+                                        fontSize = playerCust.titleFontSizeSp.coerceIn(14f, 28f).sp
+                                    ),
+                                    color = neo.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = textAlignMode,
+                                    modifier = Modifier
+                                        .padding(horizontal = 4.dp)
+                                        .testTag("full_player_title_pill")
+                                )
+                            } else {
+                                NeoBrutalPillBadge(
+                                    text = currentTrack.title,
+                                    backgroundColor = neo.yellow,
+                                    textColor = neo.onYellow,
+                                    fontSize = playerCust.titleFontSizeSp.coerceIn(14f, 24f).toInt(),
+                                    cornerRadius = neo.cornerRadius,
+                                    horizontalPadding = 18.dp,
+                                    verticalPadding = 8.dp,
+                                    modifier = Modifier.testTag("full_player_title_pill")
+                                )
+                            }
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
                                 text = currentTrack.artist,
                                 style = MaterialTheme.typography.bodyLarge.copy(
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 15.sp
+                                    fontSize = playerCust.artistFontSizeSp.coerceIn(11f, 20f).sp
                                 ),
                                 color = neo.textPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.padding(horizontal = 16.dp)
+                                textAlign = textAlignMode,
+                                modifier = Modifier.padding(horizontal = if (isMinimalTitle) 4.dp else 16.dp)
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
@@ -500,14 +582,14 @@ fun FullPlayerScreen(
                                 color = neo.textSecondary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                textAlign = TextAlign.Center,
+                                textAlign = textAlignMode,
                                 modifier = Modifier
-                                    .padding(horizontal = 16.dp)
+                                    .padding(horizontal = if (isMinimalTitle) 4.dp else 16.dp)
                                     .testTag("full_player_album_name")
                             )
                         }
 
-                        // SeekBar + Timestamps
+                        // SeekBar + Timestamps obeying ProgressBarStyle
                         val totalDurationMs = playbackState.durationMs.takeIf { it > 0L }
                             ?: currentTrack.durationMs.coerceAtLeast(1L)
                         val currentPos = if (isSeeking) {
@@ -533,6 +615,8 @@ fun FullPlayerScreen(
                                     viewModel.seekTo(targetMs)
                                     isSeeking = false
                                 },
+                                progressBarStyle = playerCust.progressBarStyle,
+                                activeColorOverride = neo.progressBarColor,
                                 modifier = Modifier.testTag("full_player_seek_slider")
                             )
                             Row(
@@ -560,7 +644,7 @@ fun FullPlayerScreen(
                             }
                         }
 
-                        // 5-Button Playback Row (Shuffle, Prev, Bold Red Play/Pause, Next, Repeat)
+                        // Playback Controls obeying ButtonShape, ButtonColor & ControlArrangement
                         NeoBrutalPlaybackControls(
                             isPlaying = playbackState.isPlaying,
                             isBuffering = playbackState.isBuffering,
@@ -570,7 +654,11 @@ fun FullPlayerScreen(
                             onNext = { viewModel.playNextTrack() },
                             onPrevious = { viewModel.playPreviousTrack() },
                             onToggleShuffle = { viewModel.toggleShuffle() },
-                            onCycleRepeat = { viewModel.cycleRepeatMode() }
+                            onCycleRepeat = { viewModel.cycleRepeatMode() },
+                            buttonCornerRadius = btnCorner,
+                            primaryButtonBg = primaryBtnColor,
+                            primaryButtonContent = primaryBtnContent,
+                            arrangement = playerCust.controlArrangement
                         )
 
                         // Visible Quick-Action Strip: Like, Queue, Equalizer, Sleep Timer
@@ -930,6 +1018,7 @@ private fun NeoBrutalArtworkBox(
     isPlaying: Boolean,
     vinylRotation: Float,
     size: Dp,
+    cornerRadius: Dp = 5.dp,
     onClick: () -> Unit
 ) {
     val neo = MaterialTheme.neoBrutal
@@ -994,17 +1083,17 @@ private fun NeoBrutalArtworkBox(
                         backgroundColor = neo.card,
                         borderColor = neo.border,
                         shadowColor = neo.shadow,
-                        cornerRadius = 5.dp,
-                        borderWidth = 2.5.dp,
-                        shadowOffsetX = 4.dp,
-                        shadowOffsetY = 5.dp
+                        cornerRadius = cornerRadius,
+                        borderWidth = neo.borderWidth.coerceAtLeast(1.dp),
+                        shadowOffsetX = neo.shadowOffsetX,
+                        shadowOffsetY = neo.shadowOffsetY
                     )
                     .clickable(onClick = onClick)
             ) {
                 SoniqArtworkImage(
                     model = currentTrack.coverUrl,
                     contentDescription = currentTrack.title,
-                    shape = RoundedCornerShape(5.dp),
+                    shape = RoundedCornerShape(cornerRadius),
                     targetSizePx = 720,
                     modifier = Modifier.fillMaxSize(),
                     iconSize = 58.dp
@@ -1024,29 +1113,44 @@ private fun NeoBrutalPlaybackControls(
     onNext: () -> Unit,
     onPrevious: () -> Unit,
     onToggleShuffle: () -> Unit,
-    onCycleRepeat: () -> Unit
+    onCycleRepeat: () -> Unit,
+    buttonCornerRadius: Dp = 5.dp,
+    primaryButtonBg: Color = MaterialTheme.neoBrutal.buttonBg,
+    primaryButtonContent: Color = MaterialTheme.neoBrutal.onButtonBg,
+    arrangement: PlaybackControlArrangement = PlaybackControlArrangement.CLASSIC_5_BTN
 ) {
     val neo = MaterialTheme.neoBrutal
+    val secondaryCorner = buttonCornerRadius.coerceAtMost(24.dp)
+    val playCorner = buttonCornerRadius.coerceAtMost(35.dp)
+    val iconScale = neo.iconSizeScale.coerceIn(0.85f, 1.3f)
+
+    val rowArrangement = when (arrangement) {
+        PlaybackControlArrangement.CLASSIC_5_BTN -> Arrangement.SpaceBetween
+        PlaybackControlArrangement.CENTERED_3_BTN -> Arrangement.spacedBy(18.dp, Alignment.CenterHorizontally)
+        PlaybackControlArrangement.COMPACT_SPLIT -> Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)
+    }
 
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = rowArrangement,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Shuffle
-        NeoBrutalIconButton(
-            onClick = onToggleShuffle,
-            backgroundColor = if (isShuffle) neo.yellow else neo.card,
-            size = 48.dp,
-            cornerRadius = 5.dp,
-            modifier = Modifier.testTag("full_player_shuffle_btn")
-        ) {
-            Icon(
-                imageVector = Icons.Default.Shuffle,
-                contentDescription = "Shuffle",
-                tint = if (isShuffle) neo.onYellow else neo.iconPrimary,
-                modifier = Modifier.size(22.dp)
-            )
+        if (arrangement != PlaybackControlArrangement.CENTERED_3_BTN) {
+            // Shuffle
+            NeoBrutalIconButton(
+                onClick = onToggleShuffle,
+                backgroundColor = if (isShuffle) neo.yellow else neo.card,
+                size = 48.dp,
+                cornerRadius = secondaryCorner,
+                modifier = Modifier.testTag("full_player_shuffle_btn")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Shuffle,
+                    contentDescription = "Shuffle",
+                    tint = if (isShuffle) neo.onYellow else neo.iconPrimary,
+                    modifier = Modifier.size((22f * iconScale).dp)
+                )
+            }
         }
 
         // Previous
@@ -1054,28 +1158,28 @@ private fun NeoBrutalPlaybackControls(
             onClick = onPrevious,
             backgroundColor = neo.card,
             size = 54.dp,
-            cornerRadius = 5.dp,
+            cornerRadius = secondaryCorner,
             modifier = Modifier.testTag("full_player_prev_btn")
         ) {
             Icon(
                 imageVector = Icons.Default.SkipPrevious,
                 contentDescription = "Previous Track",
                 tint = neo.iconPrimary,
-                modifier = Modifier.size(28.dp)
+                modifier = Modifier.size((28f * iconScale).dp)
             )
         }
 
-        // Large Bold Red Play/Pause (KOMI primary CTA)
+        // Large Primary Play/Pause
         NeoBrutalIconButton(
             onClick = onTogglePlayPause,
-            backgroundColor = neo.buttonBg,
-            size = 70.dp,
-            cornerRadius = 5.dp,
+            backgroundColor = primaryButtonBg,
+            size = if (arrangement == PlaybackControlArrangement.COMPACT_SPLIT) 66.dp else 72.dp,
+            cornerRadius = playCorner,
             modifier = Modifier.testTag("full_player_play_pause_btn")
         ) {
             if (isBuffering) {
                 CircularProgressIndicator(
-                    color = neo.onButtonBg,
+                    color = primaryButtonContent,
                     strokeWidth = 3.dp,
                     modifier = Modifier.size(28.dp)
                 )
@@ -1083,8 +1187,8 @@ private fun NeoBrutalPlaybackControls(
                 Icon(
                     imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                     contentDescription = if (isPlaying) "Pause" else "Play",
-                    tint = neo.onButtonBg,
-                    modifier = Modifier.size(34.dp)
+                    tint = primaryButtonContent,
+                    modifier = Modifier.size((34f * iconScale).dp)
                 )
             }
         }
@@ -1094,31 +1198,33 @@ private fun NeoBrutalPlaybackControls(
             onClick = onNext,
             backgroundColor = neo.card,
             size = 54.dp,
-            cornerRadius = 5.dp,
+            cornerRadius = secondaryCorner,
             modifier = Modifier.testTag("full_player_next_btn")
         ) {
             Icon(
                 imageVector = Icons.Default.SkipNext,
                 contentDescription = "Next Track",
                 tint = neo.iconPrimary,
-                modifier = Modifier.size(28.dp)
+                modifier = Modifier.size((28f * iconScale).dp)
             )
         }
 
-        // Repeat
-        NeoBrutalIconButton(
-            onClick = onCycleRepeat,
-            backgroundColor = if (repeatMode != RepeatMode.OFF) neo.yellow else neo.card,
-            size = 48.dp,
-            cornerRadius = 5.dp,
-            modifier = Modifier.testTag("full_player_repeat_btn")
-        ) {
-            Icon(
-                imageVector = if (repeatMode == RepeatMode.ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
-                contentDescription = "Repeat Mode",
-                tint = if (repeatMode != RepeatMode.OFF) neo.onYellow else neo.iconPrimary,
-                modifier = Modifier.size(22.dp)
-            )
+        if (arrangement != PlaybackControlArrangement.CENTERED_3_BTN) {
+            // Repeat
+            NeoBrutalIconButton(
+                onClick = onCycleRepeat,
+                backgroundColor = if (repeatMode != RepeatMode.OFF) neo.yellow else neo.card,
+                size = 48.dp,
+                cornerRadius = secondaryCorner,
+                modifier = Modifier.testTag("full_player_repeat_btn")
+            ) {
+                Icon(
+                    imageVector = if (repeatMode == RepeatMode.ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
+                    contentDescription = "Repeat Mode",
+                    tint = if (repeatMode != RepeatMode.OFF) neo.onYellow else neo.iconPrimary,
+                    modifier = Modifier.size((22f * iconScale).dp)
+                )
+            }
         }
     }
 }

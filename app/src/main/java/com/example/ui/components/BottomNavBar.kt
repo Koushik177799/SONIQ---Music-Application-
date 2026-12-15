@@ -1,5 +1,7 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -8,26 +10,40 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.automirrored.outlined.QueueMusic
+import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -35,8 +51,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.model.NavIconPack
 import com.example.data.model.NavTabId
 import com.example.data.model.NavigationBarStyle
+import com.example.data.model.NavigationCustomizationSettings
+import com.example.data.model.NavigationLayoutMode
+import com.example.ui.theme.SoniqThemeEngine
 import com.example.ui.theme.neoBrutal
 import com.example.ui.viewmodel.MainNavDestination
 
@@ -45,97 +65,160 @@ data class NeoNavItem(
     val destination: MainNavDestination,
     val title: String,
     val activePillLabel: String,
-    val icon: ImageVector,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector,
     val testTag: String
 )
 
+private fun resolveNavIcons(tabId: NavTabId, pack: NavIconPack): Pair<ImageVector, ImageVector> = when (pack) {
+    NavIconPack.DEFAULT_FILLED -> when (tabId) {
+        NavTabId.MUSIC -> Icons.Default.MusicNote to Icons.Default.MusicNote
+        NavTabId.SEARCH -> Icons.Default.Search to Icons.Default.Search
+        NavTabId.PLAYLISTS -> Icons.AutoMirrored.Filled.QueueMusic to Icons.AutoMirrored.Filled.QueueMusic
+        NavTabId.SETTINGS -> Icons.Default.Settings to Icons.Default.Settings
+    }
+    NavIconPack.OUTLINED_CLEAN -> when (tabId) {
+        NavTabId.MUSIC -> Icons.Default.Home to Icons.Outlined.Home
+        NavTabId.SEARCH -> Icons.Default.Search to Icons.Outlined.Search
+        NavTabId.PLAYLISTS -> Icons.AutoMirrored.Filled.QueueMusic to Icons.AutoMirrored.Outlined.QueueMusic
+        NavTabId.SETTINGS -> Icons.Default.Settings to Icons.Outlined.Settings
+    }
+    NavIconPack.ROUNDED_STUDIO -> when (tabId) {
+        NavTabId.MUSIC -> Icons.Default.Headphones to Icons.Outlined.MusicNote
+        NavTabId.SEARCH -> Icons.Default.Explore to Icons.Outlined.Search
+        NavTabId.PLAYLISTS -> Icons.Default.LibraryMusic to Icons.Default.Album
+        NavTabId.SETTINGS -> Icons.Default.Tune to Icons.Outlined.Settings
+    }
+    NavIconPack.MINIMAL_DOT -> when (tabId) {
+        NavTabId.MUSIC -> Icons.Default.MusicNote to Icons.Outlined.MusicNote
+        NavTabId.SEARCH -> Icons.Default.Search to Icons.Outlined.Search
+        NavTabId.PLAYLISTS -> Icons.Default.LibraryMusic to Icons.AutoMirrored.Outlined.QueueMusic
+        NavTabId.SETTINGS -> Icons.Default.Settings to Icons.Outlined.Settings
+    }
+}
+
+@Composable
+fun rememberVisibleNavItems(
+    tabOrder: List<String>,
+    hiddenTabs: Set<String>,
+    navCustomization: NavigationCustomizationSettings
+): List<NeoNavItem> {
+    return remember(tabOrder, hiddenTabs, navCustomization.iconPack, navCustomization.customLabels) {
+        val buildItem: (NavTabId) -> NeoNavItem = { id ->
+            val (selIcon, unselIcon) = resolveNavIcons(id, navCustomization.iconPack)
+            val customLabel = navCustomization.customLabels[id.name]?.trim().orEmpty()
+            val defaultTitle = when (id) {
+                NavTabId.MUSIC -> "Music"
+                NavTabId.SEARCH -> "Search"
+                NavTabId.PLAYLISTS -> "Playlists"
+                NavTabId.SETTINGS -> "Settings"
+            }
+            val defaultActive = when (id) {
+                NavTabId.MUSIC -> "HOME"
+                NavTabId.SEARCH -> "SEARCH"
+                NavTabId.PLAYLISTS -> "PLAYLISTS"
+                NavTabId.SETTINGS -> "SETTINGS"
+            }
+            val title = customLabel.ifBlank { defaultTitle }
+            val activeLabel = if (customLabel.isNotBlank()) customLabel.uppercase() else defaultActive
+            val dest = when (id) {
+                NavTabId.MUSIC -> MainNavDestination.HOME
+                NavTabId.SEARCH -> MainNavDestination.SEARCH
+                NavTabId.PLAYLISTS -> MainNavDestination.LIBRARY
+                NavTabId.SETTINGS -> MainNavDestination.SETTINGS
+            }
+            val tag = when (id) {
+                NavTabId.MUSIC -> "nav_home"
+                NavTabId.SEARCH -> "nav_search"
+                NavTabId.PLAYLISTS -> "nav_library"
+                NavTabId.SETTINGS -> "nav_settings"
+            }
+            NeoNavItem(id, dest, title, activeLabel, selIcon, unselIcon, tag)
+        }
+        val byId = NavTabId.entries.associate { it.name to buildItem(it) }
+        val ordered = tabOrder.mapNotNull { byId[it] }
+        val remaining = NavTabId.entries.mapNotNull { id ->
+            if (ordered.none { it.tabId == id }) byId[id.name] else null
+        }
+        (ordered + remaining).filter { it.tabId.name !in hiddenTabs || it.tabId == NavTabId.SETTINGS }
+    }
+}
+
 /**
- * Floating Neo-Brutalist Bottom Navigation Bar matching References #1, #4, #5, #6:
- * - Rounded white container with crisp black border and offset shadow
- * - Respects user-customized tab order and hidden tabs
- * - Active tab highlights inside bright Pink (#F00078) pill with white icon & white bold uppercase text
- * - Inactive tabs render crisp dark minimalist icons (and subtle caption on tablet/desktop or clean icon)
+ * Customizable Navigation Bar supporting Floating, Docked, Minimal Icons, and Top Tab modes,
+ * custom tab order, custom labels, custom icon packs, and custom bar/tab/icon colors.
  */
 @Composable
 fun SoniqBottomNavBar(
     currentDestination: MainNavDestination,
     onNavigate: (MainNavDestination) -> Unit,
     modifier: Modifier = Modifier,
-    accentColor: Color = MaterialTheme.neoBrutal.pink,
+    accentColor: Color = MaterialTheme.neoBrutal.selectedTabBg,
     navBarStyle: NavigationBarStyle = NavigationBarStyle.FLOATING_PILL,
     tabOrder: List<String> = listOf("MUSIC", "SEARCH", "PLAYLISTS", "SETTINGS"),
-    hiddenTabs: Set<String> = emptySet()
+    hiddenTabs: Set<String> = emptySet(),
+    navCustomization: NavigationCustomizationSettings = NavigationCustomizationSettings(),
+    isTopMode: Boolean = false
 ) {
     val neo = MaterialTheme.neoBrutal
+    val visibleItems = rememberVisibleNavItems(tabOrder, hiddenTabs, navCustomization)
 
-    val itemById = remember {
-        mapOf(
-            NavTabId.MUSIC.name to NeoNavItem(
-                tabId = NavTabId.MUSIC,
-                destination = MainNavDestination.HOME,
-                title = "Music",
-                activePillLabel = "HOME",
-                icon = Icons.Default.MusicNote,
-                testTag = "nav_home"
-            ),
-            NavTabId.SEARCH.name to NeoNavItem(
-                tabId = NavTabId.SEARCH,
-                destination = MainNavDestination.SEARCH,
-                title = "Search",
-                activePillLabel = "SEARCH",
-                icon = Icons.Default.Search,
-                testTag = "nav_search"
-            ),
-            NavTabId.PLAYLISTS.name to NeoNavItem(
-                tabId = NavTabId.PLAYLISTS,
-                destination = MainNavDestination.LIBRARY,
-                title = "Playlists",
-                activePillLabel = "PLAYLISTS",
-                icon = Icons.AutoMirrored.Filled.QueueMusic,
-                testTag = "nav_library"
-            ),
-            NavTabId.SETTINGS.name to NeoNavItem(
-                tabId = NavTabId.SETTINGS,
-                destination = MainNavDestination.SETTINGS,
-                title = "Settings",
-                activePillLabel = "SETTINGS",
-                icon = Icons.Default.Settings,
-                testTag = "nav_settings"
-            )
-        )
+    val barBg = remember(navCustomization.navBarBgHex, neo.card) {
+        SoniqThemeEngine.parseHexColorOrNull(navCustomization.navBarBgHex) ?: neo.card
+    }
+    val selectedTabBg = remember(navCustomization.selectedTabBgHex, neo.selectedTabBg) {
+        SoniqThemeEngine.parseHexColorOrNull(navCustomization.selectedTabBgHex) ?: neo.selectedTabBg
+    }
+    val selectedIconTint = remember(navCustomization.selectedIconColorHex, selectedTabBg) {
+        SoniqThemeEngine.parseHexColorOrNull(navCustomization.selectedIconColorHex)
+            ?: SoniqThemeEngine.accessibleForegroundOn(selectedTabBg)
+    }
+    val unselectedIconTint = remember(navCustomization.unselectedIconColorHex, neo.iconPrimary) {
+        SoniqThemeEngine.parseHexColorOrNull(navCustomization.unselectedIconColorHex) ?: neo.iconPrimary
     }
 
-    val visibleItems = remember(tabOrder, hiddenTabs) {
-        val ordered = tabOrder.mapNotNull { itemById[it] }
-        val remaining = NavTabId.entries.mapNotNull { id ->
-            if (ordered.none { it.tabId == id }) itemById[id.name] else null
-        }
-        (ordered + remaining).filter { it.tabId.name !in hiddenTabs || it.tabId == NavTabId.SETTINGS }
+    val isDocked = navCustomization.layoutMode == NavigationLayoutMode.BOTTOM_DOCKED ||
+        navBarStyle == NavigationBarStyle.DOCKED_CAPSULE
+    val isMinimal = navCustomization.layoutMode == NavigationLayoutMode.BOTTOM_MINIMAL
+    val iconScale = neo.iconSizeScale
+
+    val outerModifier = if (isTopMode) {
+        modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+    } else if (isDocked) {
+        modifier
+            .fillMaxWidth()
+            .background(barBg)
+            .windowInsetsPadding(WindowInsets.navigationBars)
+    } else {
+        modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(horizontal = 12.dp, vertical = 6.dp)
     }
 
     Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+        modifier = outerModifier,
         contentAlignment = Alignment.Center
     ) {
         NeoBrutalCard(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(60.dp),
-            backgroundColor = neo.card,
+                .height(if (isMinimal) 54.dp else 60.dp),
+            backgroundColor = barBg,
             borderColor = neo.border,
             shadowColor = neo.shadow,
-            cornerRadius = 5.dp,
-            borderWidth = 2.dp,
-            shadowOffsetX = 2.5.dp,
-            shadowOffsetY = 3.5.dp
+            cornerRadius = if (isDocked) 0.dp else neo.cornerRadius,
+            borderWidth = if (isDocked) 1.5.dp else neo.borderWidth,
+            shadowOffsetX = if (isDocked) 0.dp else neo.shadowOffsetX,
+            shadowOffsetY = if (isDocked) 0.dp else neo.shadowOffsetY
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(60.dp)
+                    .height(if (isMinimal) 54.dp else 60.dp)
                     .padding(horizontal = 8.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
@@ -144,18 +227,18 @@ fun SoniqBottomNavBar(
                     val isSelected = currentDestination == item.destination
                     val interactionSource = remember { MutableInteractionSource() }
 
-                    if (isSelected) {
+                    if (isSelected && !isMinimal) {
                         NeoBrutalCard(
                             modifier = Modifier
                                 .height(42.dp)
                                 .testTag(item.testTag),
-                            backgroundColor = neo.buttonBg,
+                            backgroundColor = selectedTabBg,
                             borderColor = neo.border,
                             shadowColor = neo.shadow,
-                            cornerRadius = 4.dp,
-                            borderWidth = 2.dp,
-                            shadowOffsetX = 1.5.dp,
-                            shadowOffsetY = 2.dp,
+                            cornerRadius = (neo.cornerRadius.value * 0.85f).coerceAtLeast(4f).dp,
+                            borderWidth = neo.borderWidth,
+                            shadowOffsetX = (neo.shadowOffsetX.value * 0.6f).dp,
+                            shadowOffsetY = (neo.shadowOffsetY.value * 0.6f).dp,
                             onClick = { onNavigate(item.destination) }
                         ) {
                             Row(
@@ -166,23 +249,25 @@ fun SoniqBottomNavBar(
                                 horizontalArrangement = Arrangement.Center
                             ) {
                                 Icon(
-                                    imageVector = item.icon,
+                                    imageVector = item.selectedIcon,
                                     contentDescription = item.title,
-                                    tint = neo.onButtonBg,
-                                    modifier = Modifier.size(18.dp)
+                                    tint = selectedIconTint,
+                                    modifier = Modifier.size((18f * iconScale).dp)
                                 )
-                                Spacer(modifier = Modifier.width(5.dp))
-                                Text(
-                                    text = item.activePillLabel,
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontWeight = FontWeight.ExtraBold,
-                                        fontSize = 11.5.sp,
-                                        letterSpacing = 0.6.sp
-                                    ),
-                                    color = neo.onButtonBg,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                if (navCustomization.showLabels) {
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text(
+                                        text = item.activePillLabel,
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontSize = 11.5.sp,
+                                            letterSpacing = 0.6.sp
+                                        ),
+                                        color = selectedIconTint,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
                     } else {
@@ -191,7 +276,7 @@ fun SoniqBottomNavBar(
                                 .size(48.dp)
                                 .clickable(
                                     interactionSource = interactionSource,
-                                    indication = ripple(bounded = false, color = neo.border.copy(alpha = 0.15f)),
+                                    indication = LocalIndication.current,
                                     onClick = { onNavigate(item.destination) }
                                 )
                                 .testTag(item.testTag),
@@ -202,23 +287,108 @@ fun SoniqBottomNavBar(
                                 verticalArrangement = Arrangement.Center
                             ) {
                                 Icon(
-                                    imageVector = item.icon,
+                                    imageVector = if (isSelected) item.selectedIcon else item.unselectedIcon,
                                     contentDescription = item.title,
-                                    tint = neo.iconPrimary,
-                                    modifier = Modifier.size(20.dp)
+                                    tint = if (isSelected) selectedTabBg else unselectedIconTint,
+                                    modifier = Modifier.size((20f * iconScale).dp)
                                 )
-                                Text(
-                                    text = item.title.uppercase(),
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 9.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        letterSpacing = 0.3.sp
-                                    ),
-                                    color = neo.textSecondary,
-                                    maxLines = 1
-                                )
+                                if (isMinimal && isSelected) {
+                                    Spacer(modifier = Modifier.height(3.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .size(5.dp)
+                                            .clip(CircleShape)
+                                            .background(selectedTabBg)
+                                    )
+                                } else if (!isMinimal && navCustomization.showLabels) {
+                                    Text(
+                                        text = item.title.uppercase(),
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 0.3.sp
+                                        ),
+                                        color = neo.textSecondary,
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Compact Side Navigation Rail for NavigationLayoutMode.SIDE_RAIL.
+ */
+@Composable
+fun SoniqSideNavRail(
+    currentDestination: MainNavDestination,
+    onNavigate: (MainNavDestination) -> Unit,
+    tabOrder: List<String>,
+    hiddenTabs: Set<String>,
+    navCustomization: NavigationCustomizationSettings,
+    modifier: Modifier = Modifier
+) {
+    val neo = MaterialTheme.neoBrutal
+    val visibleItems = rememberVisibleNavItems(tabOrder, hiddenTabs, navCustomization)
+    val barBg = remember(navCustomization.navBarBgHex, neo.card) {
+        SoniqThemeEngine.parseHexColorOrNull(navCustomization.navBarBgHex) ?: neo.card
+    }
+    val selectedTabBg = remember(navCustomization.selectedTabBgHex, neo.selectedTabBg) {
+        SoniqThemeEngine.parseHexColorOrNull(navCustomization.selectedTabBgHex) ?: neo.selectedTabBg
+    }
+    val selectedIconTint = remember(navCustomization.selectedIconColorHex, selectedTabBg) {
+        SoniqThemeEngine.parseHexColorOrNull(navCustomization.selectedIconColorHex)
+            ?: SoniqThemeEngine.accessibleForegroundOn(selectedTabBg)
+    }
+    val unselectedIconTint = remember(navCustomization.unselectedIconColorHex, neo.iconPrimary) {
+        SoniqThemeEngine.parseHexColorOrNull(navCustomization.unselectedIconColorHex) ?: neo.iconPrimary
+    }
+
+    Column(
+        modifier = modifier
+            .width(68.dp)
+            .fillMaxHeight()
+            .background(barBg)
+            .statusBarsPadding()
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(vertical = 14.dp, horizontal = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)
+    ) {
+        visibleItems.forEach { item ->
+            val isSelected = currentDestination == item.destination
+            NeoBrutalCard(
+                modifier = Modifier
+                    .size(52.dp)
+                    .testTag(item.testTag),
+                backgroundColor = if (isSelected) selectedTabBg else neo.background,
+                cornerRadius = neo.cornerRadius,
+                shadowOffsetX = if (isSelected) 2.dp else 0.dp,
+                shadowOffsetY = if (isSelected) 2.dp else 0.dp,
+                onClick = { onNavigate(item.destination) }
+            ) {
+                Column(
+                    modifier = Modifier.align(Alignment.Center),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Icon(
+                        imageVector = if (isSelected) item.selectedIcon else item.unselectedIcon,
+                        contentDescription = item.title,
+                        tint = if (isSelected) selectedIconTint else unselectedIconTint,
+                        modifier = Modifier.size((20f * neo.iconSizeScale).dp)
+                    )
+                    if (navCustomization.showLabels) {
+                        Text(
+                            text = item.title.take(5).uppercase(),
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, fontWeight = FontWeight.ExtraBold),
+                            color = if (isSelected) selectedIconTint else neo.textSecondary,
+                            maxLines = 1
+                        )
                     }
                 }
             }

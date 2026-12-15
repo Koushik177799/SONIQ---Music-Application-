@@ -278,13 +278,14 @@ object DisplayRefreshRateManager {
      */
     fun startObserving(context: Context) {
         if (activeListener != null) return
-        val dm = context.applicationContext.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager ?: return
+        val appContext = context.applicationContext
+        val dm = appContext.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager ?: return
         val listener = object : DisplayManager.DisplayListener {
             override fun onDisplayAdded(displayId: Int) = Unit
             override fun onDisplayRemoved(displayId: Int) = Unit
             override fun onDisplayChanged(displayId: Int) {
                 if (displayId == Display.DEFAULT_DISPLAY) {
-                    inspectDisplay(context, _displayState.value.selectedOption)
+                    inspectDisplay(appContext, _displayState.value.selectedOption)
                 }
             }
         }

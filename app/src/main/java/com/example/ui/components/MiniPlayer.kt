@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -43,15 +44,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.audio.PlaybackState
 import com.example.data.model.AnimationPerformanceMode
+import com.example.data.model.PlayerCustomizationSettings
 import com.example.data.model.Track
 import com.example.ui.theme.LocalAnimationPerformanceMode
+import com.example.ui.theme.SoniqThemeEngine
 import com.example.ui.theme.neoBrutal
 import com.example.ui.viewmodel.NowPlayingMeta
 
-private val MiniArtShape = RoundedCornerShape(3.dp)
-
 /**
- * Compact Retro-Industrial Mini Player insulated from 200ms progress ticks.
+ * Compact Customizable Mini Player insulated from 200ms progress ticks.
  */
 @Composable
 fun MiniPlayer(
@@ -62,25 +63,40 @@ fun MiniPlayer(
     onNextTrack: () -> Unit,
     onToggleFavorite: (Track) -> Unit,
     modifier: Modifier = Modifier,
-    accentColor: Color = MaterialTheme.neoBrutal.buttonBg
+    accentColor: Color = MaterialTheme.neoBrutal.buttonBg,
+    playerCustomization: PlayerCustomizationSettings = PlayerCustomizationSettings(),
+    animateExpansion: Boolean = true
 ) {
     val track = nowPlaying.currentTrack
     val neo = MaterialTheme.neoBrutal
     val animMode = LocalAnimationPerformanceMode.current
-    val enterAnim = remember(animMode) {
-        when (animMode) {
+    val enterAnim = remember(animMode, animateExpansion) {
+        if (!animateExpansion) EnterTransition.None
+        else when (animMode) {
             AnimationPerformanceMode.FULL -> slideInVertically { it }
-            AnimationPerformanceMode.REDUCED -> fadeIn(tween(110))
+            AnimationPerformanceMode.REDUCED,
+            AnimationPerformanceMode.MINIMAL -> fadeIn(tween(110))
             AnimationPerformanceMode.DISABLED_NON_ESSENTIAL -> EnterTransition.None
         }
     }
-    val exitAnim = remember(animMode) {
-        when (animMode) {
+    val exitAnim = remember(animMode, animateExpansion) {
+        if (!animateExpansion) ExitTransition.None
+        else when (animMode) {
             AnimationPerformanceMode.FULL -> slideOutVertically { it }
-            AnimationPerformanceMode.REDUCED -> fadeOut(tween(100))
+            AnimationPerformanceMode.REDUCED,
+            AnimationPerformanceMode.MINIMAL -> fadeOut(tween(100))
             AnimationPerformanceMode.DISABLED_NON_ESSENTIAL -> ExitTransition.None
         }
     }
+
+    val artSize = playerCustomization.miniPlayerArtworkSizeDp.coerceIn(32, 54).dp
+    val artCorner = (playerCustomization.artworkCornerRadiusDp.coerceIn(0, 24)).dp
+    val artShape = remember(artCorner) { RoundedCornerShape(artCorner) }
+    val btnColor = remember(playerCustomization.buttonColorHex, neo.buttonBg) {
+        SoniqThemeEngine.parseHexColorOrNull(playerCustomization.buttonColorHex) ?: neo.buttonBg
+    }
+    val onBtnColor = remember(btnColor) { SoniqThemeEngine.accessibleForegroundOn(btnColor) }
+    val playBtnCorner = if (playerCustomization.buttonShape.isCircle) 21.dp else playerCustomization.buttonShape.cornerDp.dp
 
     AnimatedVisibility(
         visible = track != null,
@@ -97,14 +113,15 @@ fun MiniPlayer(
                 NeoBrutalCard(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(min = playerCustomization.miniPlayerHeightDp.coerceIn(50, 80).dp)
                         .testTag("mini_player"),
                     backgroundColor = neo.card,
                     borderColor = neo.border,
                     shadowColor = neo.shadow,
-                    cornerRadius = 5.dp,
-                    borderWidth = 2.dp,
-                    shadowOffsetX = 2.5.dp,
-                    shadowOffsetY = 3.5.dp,
+                    cornerRadius = neo.cornerRadius,
+                    borderWidth = neo.borderWidth,
+                    shadowOffsetX = neo.shadowOffsetX,
+                    shadowOffsetY = neo.shadowOffsetY,
                     onClick = onExpandPlayer
                 ) {
                     Row(
@@ -113,18 +130,17 @@ fun MiniPlayer(
                             .padding(horizontal = 8.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // Left: Compact 40dp crisp square artwork
                         Box(
                             modifier = Modifier
-                                .size(40.dp)
-                                .clip(MiniArtShape)
-                                .border(1.8.dp, neo.border, MiniArtShape)
+                                .size(artSize)
+                                .clip(artShape)
+                                .border(1.6.dp, neo.border, artShape)
                         ) {
                             SoniqArtworkImage(
                                 artworkUri = track.coverUrl,
                                 contentDescription = "Cover for ${track.title}",
-                                modifier = Modifier.size(40.dp),
-                                shape = MiniArtShape,
+                                modifier = Modifier.size(artSize),
+                                shape = artShape,
                                 iconSize = 18.dp,
                                 targetSizePx = 128
                             )
@@ -132,7 +148,6 @@ fun MiniPlayer(
 
                         Spacer(modifier = Modifier.width(10.dp))
 
-                        // Center: Bold Song Title & Artist
                         Column(
                             modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.Center
@@ -159,7 +174,6 @@ fun MiniPlayer(
                             )
                         }
 
-                        // Favorite / Like Toggle
                         IconButton(
                             onClick = { onToggleFavorite(track) },
                             modifier = Modifier
@@ -169,23 +183,22 @@ fun MiniPlayer(
                             Icon(
                                 imageVector = if (track.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                                 contentDescription = if (track.isFavorite) "Remove from Favourites" else "Add to Favourites",
-                                tint = if (track.isFavorite) neo.buttonBg else neo.iconPrimary,
-                                modifier = Modifier.size(20.dp)
+                                tint = if (track.isFavorite) btnColor else neo.iconPrimary,
+                                modifier = Modifier.size((20f * neo.iconSizeScale).dp)
                             )
                         }
 
-                        // Right: Bold Red Rectangular Play/Pause Button
                         NeoBrutalCard(
                             modifier = Modifier
                                 .size(42.dp)
                                 .testTag("mini_player_play_pause_btn"),
-                            backgroundColor = neo.buttonBg,
+                            backgroundColor = btnColor,
                             borderColor = neo.border,
                             shadowColor = neo.shadow,
-                            cornerRadius = 4.dp,
-                            borderWidth = 2.dp,
-                            shadowOffsetX = 1.5.dp,
-                            shadowOffsetY = 2.dp,
+                            cornerRadius = playBtnCorner,
+                            borderWidth = neo.borderWidth,
+                            shadowOffsetX = (neo.shadowOffsetX.value * 0.6f).dp,
+                            shadowOffsetY = (neo.shadowOffsetY.value * 0.6f).dp,
                             onClick = onTogglePlayPause
                         ) {
                             if (nowPlaying.isBuffering) {
@@ -193,22 +206,21 @@ fun MiniPlayer(
                                     modifier = Modifier
                                         .align(Alignment.Center)
                                         .size(16.dp),
-                                    color = neo.onButtonBg,
+                                    color = onBtnColor,
                                     strokeWidth = 2.dp
                                 )
                             } else {
                                 Icon(
                                     imageVector = if (nowPlaying.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                                     contentDescription = if (nowPlaying.isPlaying) "Pause" else "Play",
-                                    tint = neo.onButtonBg,
+                                    tint = onBtnColor,
                                     modifier = Modifier
                                         .align(Alignment.Center)
-                                        .size(22.dp)
+                                        .size((22f * neo.iconSizeScale).dp)
                                 )
                             }
                         }
 
-                        // Next Track Button
                         IconButton(
                             onClick = onNextTrack,
                             modifier = Modifier
@@ -219,7 +231,7 @@ fun MiniPlayer(
                                 imageVector = Icons.Default.SkipNext,
                                 contentDescription = "Next Track",
                                 tint = neo.iconPrimary,
-                                modifier = Modifier.size(24.dp)
+                                modifier = Modifier.size((24f * neo.iconSizeScale).dp)
                             )
                         }
                     }

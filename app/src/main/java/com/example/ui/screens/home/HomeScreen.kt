@@ -98,14 +98,9 @@ fun HomeScreen(
     modifier: Modifier = Modifier
 ) {
     val neo = MaterialTheme.neoBrutal
-    val allTracks by viewModel.allTracks.collectAsStateWithLifecycle()
     val sortedHomeTracks by viewModel.sortedHomeTracks.collectAsStateWithLifecycle()
-    val recentlyPlayedTracks by viewModel.recentlyPlayedTracks.collectAsStateWithLifecycle()
-    val favoriteTracks by viewModel.favoriteTracks.collectAsStateWithLifecycle()
     val playerSettings by viewModel.playerSettings.collectAsStateWithLifecycle()
-    val playlists by viewModel.playlists.collectAsStateWithLifecycle()
     val nowPlaying by viewModel.nowPlayingMeta.collectAsStateWithLifecycle()
-    val isScanning by viewModel.isScanning.collectAsStateWithLifecycle()
 
     var selectedCategory by remember { mutableStateOf<String?>(null) }
     var showOverflowMenu by remember { mutableStateOf(false) }
@@ -121,13 +116,15 @@ fun HomeScreen(
         }
     }
 
-    val filteredTracks = remember(sortedHomeTracks, recentlyPlayedTracks, favoriteTracks, selectedCategory) {
-        when (selectedCategory) {
-            null -> sortedHomeTracks
-            CATEGORY_RECENT -> recentlyPlayedTracks
-            CATEGORY_FAVOURITES -> favoriteTracks
-            else -> {
-                val cat = selectedCategory!!
+    // Only subscribe to recent/favorites track lists when their respective tab is selected;
+    // when viewing "All" (default), playing a track causes ZERO recompositions of the song list.
+    val filteredTracks = when (selectedCategory) {
+        null -> sortedHomeTracks
+        CATEGORY_RECENT -> viewModel.recentlyPlayedTracks.collectAsStateWithLifecycle().value
+        CATEGORY_FAVOURITES -> viewModel.favoriteTracks.collectAsStateWithLifecycle().value
+        else -> {
+            val cat = selectedCategory!!
+            remember(sortedHomeTracks, cat) {
                 val keywords = DEFAULT_HOME_CATEGORIES.find { it.label == cat }?.keywords
                     ?: listOf(cat.lowercase())
                 sortedHomeTracks.filter { track ->
@@ -138,13 +135,16 @@ fun HomeScreen(
         }
     }
 
+    val homeCust = playerSettings.homeCustomization
+    val sectionSpacing = homeCust.sectionSpacingDp.coerceIn(4, 24).dp
+
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
             .statusBarsPadding()
             .testTag("home_screen"),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 180.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(sectionSpacing)
     ) {
         // ── KOMI Retro-Industrial Top Header Strip ─────────────────────────────
         item(key = "home_header", contentType = "header") {
@@ -168,7 +168,7 @@ fun HomeScreen(
                         modifier = Modifier.testTag("home_title_badge")
                     )
                     NeoBrutalPillBadge(
-                        text = "${allTracks.size} TRACKS",
+                        text = "${sortedHomeTracks.size} TRACKS",
                         backgroundColor = neo.yellow,
                         textColor = neo.onYellow,
                         fontSize = 11,
@@ -236,6 +236,7 @@ fun HomeScreen(
                         }
 
                         if (showOverflowMenu) {
+                            val isScanning by viewModel.isScanning.collectAsStateWithLifecycle()
                             DropdownMenu(
                                 expanded = showOverflowMenu,
                                 onDismissRequest = { showOverflowMenu = false },
@@ -261,11 +262,39 @@ fun HomeScreen(
                                 modifier = Modifier.testTag("home_menu_sort_btn")
                             )
                             DropdownMenuItem(
-                                text = { Text("Shuffle All (${allTracks.size})", fontWeight = FontWeight.SemiBold, color = neo.textPrimary) },
+                                text = { Text("Customize Home Layout", fontWeight = FontWeight.SemiBold, color = neo.textPrimary) },
+                                leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null, tint = neo.buttonBg) },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    viewModel.openSubScreen(SoniqSubScreen.HOME_CUSTOMIZATION)
+                                }
+                            )
+                            if ("SEARCH" in playerSettings.hiddenNavTabs) {
+                                DropdownMenuItem(
+                                    text = { Text("Open Search", fontWeight = FontWeight.SemiBold, color = neo.textPrimary) },
+                                    leadingIcon = { Icon(Icons.Default.FilterList, contentDescription = null, tint = neo.iconPrimary) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        viewModel.navigateTo(MainNavDestination.SEARCH)
+                                    }
+                                )
+                            }
+                            if ("PLAYLISTS" in playerSettings.hiddenNavTabs) {
+                                DropdownMenuItem(
+                                    text = { Text("Open Playlists & Library", fontWeight = FontWeight.SemiBold, color = neo.textPrimary) },
+                                    leadingIcon = { Icon(Icons.Default.MusicNote, contentDescription = null, tint = neo.iconPrimary) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        viewModel.navigateTo(MainNavDestination.LIBRARY)
+                                    }
+                                )
+                            }
+                            DropdownMenuItem(
+                                text = { Text("Shuffle All (${sortedHomeTracks.size})", fontWeight = FontWeight.SemiBold, color = neo.textPrimary) },
                                 leadingIcon = { Icon(Icons.Default.Shuffle, contentDescription = null, tint = neo.buttonBg) },
                                 onClick = {
-                                    if (allTracks.isNotEmpty()) {
-                                        viewModel.playTrackList(allTracks.shuffled())
+                                    if (sortedHomeTracks.isNotEmpty()) {
+                                        viewModel.playTrackList(sortedHomeTracks.shuffled())
                                     }
                                     showOverflowMenu = false
                                 }
@@ -333,61 +362,29 @@ fun HomeScreen(
 
         // ── Quick Library Filter Strip: Recent, Favourites + Moods ─────────────
         item(key = "home_filter_chips", contentType = "filter_row") {
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(vertical = 2.dp)
-            ) {
-                item(key = "chip_all") {
-                    NeoBrutalFilterChip(
-                        label = "All",
-                        isSelected = selectedCategory == null,
-                        selectedBackgroundColor = neo.buttonBg,
-                        selectedTextColor = neo.onButtonBg,
-                        onClick = { selectedCategory = null },
-                        modifier = Modifier.testTag("home_chip_all")
-                    )
-                }
-                item(key = "chip_recent") {
-                    NeoBrutalFilterChip(
-                        label = "Recent (${recentlyPlayedTracks.size})",
-                        isSelected = selectedCategory == CATEGORY_RECENT,
-                        selectedBackgroundColor = neo.yellow,
-                        selectedTextColor = neo.onYellow,
-                        onClick = {
-                            selectedCategory = if (selectedCategory == CATEGORY_RECENT) null else CATEGORY_RECENT
-                        },
-                        modifier = Modifier.testTag("home_chip_recent")
-                    )
-                }
-                item(key = "chip_favs") {
-                    NeoBrutalFilterChip(
-                        label = "Favourites (${favoriteTracks.size})",
-                        isSelected = selectedCategory == CATEGORY_FAVOURITES,
-                        selectedBackgroundColor = neo.buttonBg,
-                        selectedTextColor = neo.onButtonBg,
-                        onClick = {
-                            selectedCategory = if (selectedCategory == CATEGORY_FAVOURITES) null else CATEGORY_FAVOURITES
-                        },
-                        modifier = Modifier.testTag("home_chip_favorites")
-                    )
-                }
-                items(DEFAULT_HOME_CATEGORIES, key = { it.label }) { cat ->
-                    val isSelected = selectedCategory == cat.label
-                    NeoBrutalFilterChip(
-                        label = cat.label,
-                        isSelected = isSelected,
-                        selectedBackgroundColor = neo.yellow,
-                        selectedTextColor = neo.onYellow,
-                        onClick = {
-                            selectedCategory = if (isSelected) null else cat.label
-                        },
-                        modifier = Modifier.testTag("home_chip_${cat.label.lowercase().replace(" ", "_")}")
-                    )
-                }
+            HomeFilterChipsRow(
+                viewModel = viewModel,
+                selectedCategory = selectedCategory,
+                onSelectCategory = { selectedCategory = it }
+            )
+        }
+
+        // ── Customizable Home Sections in User-Defined Order ───────────────────
+        val orderedVisibleShelves = homeCust.sectionOrder.filter {
+            it != com.example.data.model.HomeSectionId.ALL_SONGS && homeCust.isSectionVisible(it)
+        }
+        orderedVisibleShelves.forEach { section ->
+            item(key = "home_section_${section.name}", contentType = "home_shelf") {
+                HomeCustomSectionShelf(
+                    section = section,
+                    viewModel = viewModel,
+                    sortedTracks = sortedHomeTracks
+                )
             }
         }
 
         // ── Active Sort Indicator Strip ────────────────────────────────────────
+        if (homeCust.showAllSongs || selectedCategory != null) {
         item(key = "home_sort_strip", contentType = "section_header") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -416,13 +413,13 @@ fun HomeScreen(
         }
 
         // ── Song Feed / Empty States ───────────────────────────────────────────
-        if (allTracks.isEmpty()) {
+        if (sortedHomeTracks.isEmpty()) {
             item {
                 NeoBrutalCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 8.dp),
-                    cornerRadius = 5.dp
+                    cornerRadius = neo.cornerRadius
                 ) {
                     Column(
                         modifier = Modifier
@@ -482,7 +479,7 @@ fun HomeScreen(
             item {
                 NeoBrutalCard(
                     modifier = Modifier.fillMaxWidth(),
-                    cornerRadius = 5.dp
+                    cornerRadius = neo.cornerRadius
                 ) {
                     Column(
                         modifier = Modifier
@@ -503,7 +500,7 @@ fun HomeScreen(
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "Tap below to show all ${allTracks.size} local tracks.",
+                            text = "Tap below to show all ${sortedHomeTracks.size} local tracks.",
                             style = MaterialTheme.typography.bodySmall,
                             color = neo.textSecondary
                         )
@@ -516,6 +513,68 @@ fun HomeScreen(
                             cornerRadius = 4.dp,
                             onClick = { selectedCategory = null }
                         )
+                    }
+                }
+            }
+        } else if (homeCust.layoutMode == com.example.data.model.HomeLayoutMode.GRID) {
+            val cols = homeCust.gridColumns.coerceIn(2, 4)
+            val rows = filteredTracks.chunked(cols)
+            itemsIndexed(
+                items = rows,
+                key = { rowIdx, row -> "grid_row_${rowIdx}_${row.firstOrNull()?.id ?: ""}" },
+                contentType = { _, _ -> "track_grid_row" }
+            ) { rowIdx, rowTracks ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    rowTracks.forEachIndexed { colIdx, track ->
+                        val flatIdx = rowIdx * cols + colIdx
+                        val isCurrent = nowPlaying.currentTrack?.id == track.id
+                        NeoBrutalCard(
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("track_row_${track.id}"),
+                            backgroundColor = if (isCurrent) neo.yellow.copy(alpha = 0.25f) else neo.card,
+                            cornerRadius = neo.cornerRadius,
+                            onClick = { viewModel.playTrackList(filteredTracks, flatIdx) }
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                com.example.ui.components.SoniqArtworkImage(
+                                    model = track.coverUrl,
+                                    contentDescription = track.title,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(if (cols >= 3) 82.dp else 112.dp),
+                                    shape = RoundedCornerShape(4.dp),
+                                    targetSizePx = 192,
+                                    borderColor = neo.border,
+                                    borderWidth = 1.4.dp,
+                                    clipToShape = false
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = track.title,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                    color = if (isCurrent) neo.buttonBg else neo.textPrimary,
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = track.artist,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = neo.textSecondary,
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                    repeat(cols - rowTracks.size) {
+                        Spacer(modifier = Modifier.weight(1f))
                     }
                 }
             }
@@ -543,13 +602,17 @@ fun HomeScreen(
                     },
                     onExcludeFromLibrary = {
                         viewModel.markTrackClassification(it, UserOverrideDecision.EXCLUDE_MANUAL)
-                    }
+                    },
+                    artworkSizeDp = homeCust.artworkSizeDp,
+                    songCardStyle = homeCust.songCardStyle
                 )
             }
+        }
         }
     }
 
     addToPlaylistTrack?.let { track ->
+        val playlists by viewModel.playlists.collectAsStateWithLifecycle()
         AddToPlaylistDialog(
             track = track,
             playlists = playlists,
@@ -687,3 +750,365 @@ fun HomeScreen(
         )
     }
 }
+
+/**
+ * Isolates recent/favorites count collection so updating listening history never recomposes
+ * HomeScreen's main LazyColumn song feed.
+ */
+@Composable
+private fun HomeFilterChipsRow(
+    viewModel: SoniqViewModel,
+    selectedCategory: String?,
+    onSelectCategory: (String?) -> Unit
+) {
+    val neo = MaterialTheme.neoBrutal
+    val recentlyPlayedTracks by viewModel.recentlyPlayedTracks.collectAsStateWithLifecycle()
+    val favoriteTracks by viewModel.favoriteTracks.collectAsStateWithLifecycle()
+
+    LazyRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(vertical = 2.dp)
+    ) {
+        item(key = "chip_all") {
+            NeoBrutalFilterChip(
+                label = "All",
+                isSelected = selectedCategory == null,
+                selectedBackgroundColor = neo.buttonBg,
+                selectedTextColor = neo.onButtonBg,
+                onClick = { onSelectCategory(null) },
+                modifier = Modifier.testTag("home_chip_all")
+            )
+        }
+        item(key = "chip_recent") {
+            NeoBrutalFilterChip(
+                label = "Recent (${recentlyPlayedTracks.size})",
+                isSelected = selectedCategory == CATEGORY_RECENT,
+                selectedBackgroundColor = neo.yellow,
+                selectedTextColor = neo.onYellow,
+                onClick = {
+                    onSelectCategory(if (selectedCategory == CATEGORY_RECENT) null else CATEGORY_RECENT)
+                },
+                modifier = Modifier.testTag("home_chip_recent")
+            )
+        }
+        item(key = "chip_favs") {
+            NeoBrutalFilterChip(
+                label = "Favourites (${favoriteTracks.size})",
+                isSelected = selectedCategory == CATEGORY_FAVOURITES,
+                selectedBackgroundColor = neo.buttonBg,
+                selectedTextColor = neo.onButtonBg,
+                onClick = {
+                    onSelectCategory(if (selectedCategory == CATEGORY_FAVOURITES) null else CATEGORY_FAVOURITES)
+                },
+                modifier = Modifier.testTag("home_chip_favorites")
+            )
+        }
+        items(DEFAULT_HOME_CATEGORIES, key = { it.label }) { cat ->
+            val isSelected = selectedCategory == cat.label
+            NeoBrutalFilterChip(
+                label = cat.label,
+                isSelected = isSelected,
+                selectedBackgroundColor = neo.yellow,
+                selectedTextColor = neo.onYellow,
+                onClick = {
+                    onSelectCategory(if (isSelected) null else cat.label)
+                },
+                modifier = Modifier.testTag("home_chip_${cat.label.lowercase().replace(" ", "_")}")
+            )
+        }
+    }
+}
+
+/**
+ * Renders a customizable Home shelf (Recently Played, Recently Added, Favourites,
+ * Albums, Artists, Playlists, or Recommended Local Songs) with isolated StateFlow reads
+ * so updating one shelf never recomposes the main song list.
+ */
+@Composable
+private fun HomeCustomSectionShelf(
+    section: com.example.data.model.HomeSectionId,
+    viewModel: SoniqViewModel,
+    sortedTracks: List<Track>
+) {
+    val neo = MaterialTheme.neoBrutal
+    val recentlyPlayed by viewModel.recentlyPlayedTracks.collectAsStateWithLifecycle()
+    val favorites by viewModel.favoriteTracks.collectAsStateWithLifecycle()
+    val playlists by viewModel.playlists.collectAsStateWithLifecycle()
+
+    when (section) {
+        com.example.data.model.HomeSectionId.RECENTLY_PLAYED -> {
+            if (recentlyPlayed.isEmpty()) return
+            HomeTrackShelfRow(
+                title = "RECENTLY PLAYED",
+                tracks = recentlyPlayed.take(10),
+                testTag = "home_shelf_recently_played",
+                onPlay = { idx -> viewModel.playTrackList(recentlyPlayed, idx) }
+            )
+        }
+
+        com.example.data.model.HomeSectionId.RECENTLY_ADDED -> {
+            val recentAdded = remember(sortedTracks) {
+                sortedTracks.sortedByDescending { it.dateAdded }.take(10)
+            }
+            if (recentAdded.isEmpty()) return
+            HomeTrackShelfRow(
+                title = "RECENTLY ADDED",
+                tracks = recentAdded,
+                testTag = "home_shelf_recently_added",
+                onPlay = { idx -> viewModel.playTrackList(recentAdded, idx) }
+            )
+        }
+
+        com.example.data.model.HomeSectionId.FAVOURITE_SONGS -> {
+            if (favorites.isEmpty()) return
+            HomeTrackShelfRow(
+                title = "FAVOURITE SONGS",
+                tracks = favorites.take(10),
+                testTag = "home_shelf_favourites",
+                onPlay = { idx -> viewModel.playTrackList(favorites, idx) }
+            )
+        }
+
+        com.example.data.model.HomeSectionId.RECOMMENDED_LOCAL -> {
+            val recommended = remember(sortedTracks, recentlyPlayed) {
+                val recentIds = recentlyPlayed.take(5).map { it.id }.toSet()
+                val base = sortedTracks.filterNot { it.id in recentIds }
+                (if (base.isNotEmpty()) base else sortedTracks).take(10)
+            }
+            if (recommended.isEmpty()) return
+            HomeTrackShelfRow(
+                title = "RECOMMENDED LOCAL",
+                tracks = recommended,
+                testTag = "home_shelf_recommended",
+                onPlay = { idx -> viewModel.playTrackList(recommended, idx) }
+            )
+        }
+
+        com.example.data.model.HomeSectionId.ALBUMS -> {
+            val albums = remember(sortedTracks) {
+                sortedTracks.groupBy { it.album.ifBlank { "Local Singles" } }
+                    .entries
+                    .take(10)
+                    .map { (album, list) -> Triple(album, list.first().coverUrl, list) }
+            }
+            if (albums.isEmpty()) return
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("home_shelf_albums"),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "ALBUMS (${albums.size})",
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 0.9.sp
+                    ),
+                    color = neo.sectionHeaderAccent
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(albums, key = { it.first }) { (albumName, cover, albumTracks) ->
+                        NeoBrutalCard(
+                            modifier = Modifier.width(126.dp),
+                            backgroundColor = neo.card,
+                            cornerRadius = neo.cornerRadius,
+                            onClick = { viewModel.playTrackList(albumTracks, 0) }
+                        ) {
+                            Column(modifier = Modifier.padding(8.dp)) {
+                                com.example.ui.components.SoniqArtworkImage(
+                                    model = cover,
+                                    contentDescription = albumName,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(92.dp),
+                                    shape = RoundedCornerShape(4.dp),
+                                    targetSizePx = 192,
+                                    borderColor = neo.border,
+                                    borderWidth = 1.4.dp,
+                                    clipToShape = false
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = albumName,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                    color = neo.textPrimary,
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${albumTracks.size} tracks",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = neo.textSecondary,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        com.example.data.model.HomeSectionId.ARTISTS -> {
+            val artists = remember(sortedTracks) {
+                sortedTracks.groupBy { it.artist.ifBlank { "Unknown Artist" } }
+                    .entries
+                    .take(10)
+                    .map { (artist, list) -> Pair(artist, list) }
+            }
+            if (artists.isEmpty()) return
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("home_shelf_artists"),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "ARTISTS (${artists.size})",
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 0.9.sp
+                    ),
+                    color = neo.sectionHeaderAccent
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(artists, key = { it.first }) { (artistName, artistTracks) ->
+                        NeoBrutalCard(
+                            backgroundColor = neo.card,
+                            cornerRadius = neo.cornerRadius,
+                            onClick = { viewModel.playTrackList(artistTracks, 0) }
+                        ) {
+                            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
+                                Text(
+                                    text = artistName,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                    color = neo.textPrimary,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = "${artistTracks.size} songs",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = neo.textSecondary,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        com.example.data.model.HomeSectionId.PLAYLISTS -> {
+            if (playlists.isEmpty()) return
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("home_shelf_playlists"),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "PLAYLISTS (${playlists.size})",
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 0.9.sp
+                    ),
+                    color = neo.sectionHeaderAccent
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(playlists, key = { it.id }) { pl ->
+                        NeoBrutalCard(
+                            backgroundColor = neo.card,
+                            cornerRadius = neo.cornerRadius,
+                            onClick = { viewModel.selectPlaylist(pl) }
+                        ) {
+                            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
+                                Text(
+                                    text = pl.name,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                    color = neo.textPrimary,
+                                    maxLines = 1
+                                )
+                                val plCount = remember(pl.trackIdsJson) {
+                                    runCatching { org.json.JSONArray(pl.trackIdsJson).length() }.getOrDefault(0)
+                                }
+                                Text(
+                                    text = "$plCount songs",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = neo.textSecondary,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        com.example.data.model.HomeSectionId.ALL_SONGS -> Unit
+    }
+}
+
+@Composable
+private fun HomeTrackShelfRow(
+    title: String,
+    tracks: List<Track>,
+    testTag: String,
+    onPlay: (Int) -> Unit
+) {
+    val neo = MaterialTheme.neoBrutal
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(testTag),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = "$title (${tracks.size})",
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 0.9.sp
+            ),
+            color = neo.sectionHeaderAccent
+        )
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            itemsIndexed(tracks, key = { idx, t -> "${testTag}_${idx}_${t.id}" }) { idx, track ->
+                NeoBrutalCard(
+                    modifier = Modifier.width(126.dp),
+                    backgroundColor = neo.card,
+                    cornerRadius = neo.cornerRadius,
+                    onClick = { onPlay(idx) }
+                ) {
+                    Column(modifier = Modifier.padding(8.dp)) {
+                        com.example.ui.components.SoniqArtworkImage(
+                            model = track.coverUrl,
+                            contentDescription = track.title,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(92.dp),
+                            shape = RoundedCornerShape(4.dp),
+                            targetSizePx = 192,
+                            borderColor = neo.border,
+                            borderWidth = 1.4.dp,
+                            clipToShape = false
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = track.title,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                            color = neo.textPrimary,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = track.artist,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = neo.textSecondary,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+

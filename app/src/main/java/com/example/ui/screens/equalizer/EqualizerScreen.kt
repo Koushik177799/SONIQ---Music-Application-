@@ -191,8 +191,9 @@ fun EqualizerScreen(
                         ),
                         color = MaterialTheme.colorScheme.onBackground
                     )
+                    val hwAudio = remember { viewModel.getAudioHardwareCapabilities() }
                     Text(
-                        text = "Studio DSP & Spatial Audio Engine",
+                        text = "Studio DSP • ${hwAudio.activeOutputDevices.firstOrNull() ?: "Built-in Audio"} (${hwAudio.supportedFormats.take(3).joinToString(", ")})",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.neoBrutal.buttonBg
                     )

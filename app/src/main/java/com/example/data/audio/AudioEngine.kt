@@ -15,6 +15,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.util.Log
+import androidx.compose.runtime.Immutable
 import com.example.data.model.AudioTelemetry
 import com.example.data.model.Track
 import com.example.data.service.MusicPlaybackService
@@ -24,9 +25,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.cos
@@ -39,6 +42,7 @@ enum class RepeatMode {
     OFF, ALL, ONE
 }
 
+@Immutable
 data class PlaybackState(
     val currentTrack: Track? = null,
     val isPlaying: Boolean = false,
@@ -95,11 +99,22 @@ class AudioEngine(private val context: Context) {
     private val _visualizerAmplitudes = MutableStateFlow(List(16) { 0.1f })
     val visualizerAmplitudes: StateFlow<List<Float>> = _visualizerAmplitudes.asStateFlow()
 
+    // Event-driven wakeup trigger so progress tracking burns 0 CPU when paused or idle
+    private val progressWakeup = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    @Volatile
+    var visualizerComputeTicks: Long = 0L
+        private set
+
     private var positionUpdateJob: Job? = null
     private var visualizerJob: Job? = null
     private var sleepTimerJob: Job? = null
 
     var onTrackCompleted: (() -> Unit)? = null
+
+    private fun wakeProgressTracker() {
+        progressWakeup.tryEmit(Unit)
+    }
 
     private val serviceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
@@ -141,6 +156,7 @@ class AudioEngine(private val context: Context) {
                 if (sessionId > 0 && sessionId != currentAudioSessionId) {
                     initAudioEffects(sessionId)
                 }
+                wakeProgressTracker()
             }
         }
 
@@ -254,6 +270,7 @@ class AudioEngine(private val context: Context) {
                     audioTelemetry = telemetry,
                     errorMessage = null
                 )
+                wakeProgressTracker()
 
                 // Ensure service is launched and running as a Foreground Service
                 MusicPlaybackService.startAndSync(
@@ -335,6 +352,7 @@ class AudioEngine(private val context: Context) {
             val cur = _playbackState.value.isPlaying
             _playbackState.value = _playbackState.value.copy(isPlaying = !cur)
         }
+        wakeProgressTracker()
     }
 
     fun pause() {
@@ -353,6 +371,7 @@ class AudioEngine(private val context: Context) {
         } else {
             _playbackState.value = _playbackState.value.copy(isPlaying = true)
         }
+        wakeProgressTracker()
     }
 
     fun syncPlayingStateFromService(isPlaying: Boolean) {
@@ -361,6 +380,7 @@ class AudioEngine(private val context: Context) {
                 isPlaying = isPlaying,
                 isBuffering = if (!isPlaying) false else _playbackState.value.isBuffering
             )
+            if (isPlaying) wakeProgressTracker()
         }
     }
 
@@ -385,6 +405,7 @@ class AudioEngine(private val context: Context) {
             currentPositionMs = safePos,
             durationMs = safeDur
         )
+        if (effectivePlaying || isBuffering) wakeProgressTracker()
     }
 
     fun setPlaybackError(message: String) {
@@ -410,6 +431,7 @@ class AudioEngine(private val context: Context) {
             currentPositionMs = clamped,
             durationMs = maxDur
         )
+        wakeProgressTracker()
     }
 
     fun updateCurrentTrackCover(coverUrl: String) {
@@ -678,6 +700,7 @@ class AudioEngine(private val context: Context) {
         positionUpdateJob?.cancel()
         positionUpdateJob = scope.launch {
             while (isActive) {
+                var shouldContinuePolling = false
                 try {
                     val service = getService()
                     if (service != null) {
@@ -714,46 +737,69 @@ class AudioEngine(private val context: Context) {
                         if (sessionId > 0 && sessionId != currentAudioSessionId) {
                             initAudioEffects(sessionId)
                         }
+
+                        shouldContinuePolling = effectivePlaying || isBuffering || pendingTrackRequest != null
+                    } else {
+                        shouldContinuePolling = pendingTrackRequest != null
                     }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     Log.w(TAG, "Progress tracker poll error: ${e.message}")
                 }
-                delay(200L)
+
+                if (shouldContinuePolling) {
+                    delay(250L)
+                } else {
+                    // Park completely when paused or idle (0% CPU, 0 Main-thread wakeups)
+                    progressWakeup.first()
+                }
             }
         }
     }
 
+    /**
+     * Runs strictly off the Main Thread (Dispatchers.Default) and parks completely
+     * whenever NO UI composable is observing [visualizerAmplitudes] or playback is paused.
+     * Eliminates 16.6 Hz main-thread allocations while scrolling lists.
+     */
     private fun startVisualizerLoop() {
         visualizerJob?.cancel()
-        visualizerJob = scope.launch {
+        visualizerJob = scope.launch(Dispatchers.Default) {
             var step = 0.0
+            val idleAmplitudes = List(16) { 0.05f }
             while (isActive) {
                 try {
-                    val state = _playbackState.value
-                    val isPlaying = state.isPlaying
-                    if (!isPlaying) {
-                        if (_visualizerAmplitudes.value.any { it > 0.06f }) {
-                            _visualizerAmplitudes.value = List(16) { 0.05f }
-                        }
-                        delay(200L)
-                    } else {
-                        val bass = state.bassBoostStrength / 1000f
-                        val eqGains = state.eqBandGains
-                        val amplitudes = List(16) { index ->
-                            val baseFreq = (index + 1) * 0.4
-                            val eqFactor = if (index < eqGains.size) (eqGains[index] + 12f) / 24f else 0.5f
-                            val wave1 = (sin(step * baseFreq + index * 0.5) + 1.0) / 2.0
-                            val wave2 = (cos(step * 1.5 - index * 0.3) + 1.0) / 2.0
-                            val bassBoostEffect = if (index < 4) bass * 0.35f else 0f
-                            val raw = (wave1 * 0.6 + wave2 * 0.4) * (0.4f + eqFactor * 0.6f) + bassBoostEffect
-                            max(0.08f, min(1.0f, raw.toFloat()))
-                        }
-                        _visualizerAmplitudes.value = amplitudes
-                        step += 0.2
-                        delay(60L)
+                    // Suspend with 0 CPU & 0 allocations whenever no visualizer UI is visible
+                    if (_visualizerAmplitudes.subscriptionCount.value == 0) {
+                        _visualizerAmplitudes.subscriptionCount.first { it > 0 }
                     }
+
+                    val state = _playbackState.value
+                    if (!state.isPlaying) {
+                        if (_visualizerAmplitudes.value != idleAmplitudes) {
+                            _visualizerAmplitudes.value = idleAmplitudes
+                        }
+                        // Suspend until playback actually starts again
+                        _playbackState.first { it.isPlaying }
+                        continue
+                    }
+
+                    val bass = state.bassBoostStrength / 1000f
+                    val eqGains = state.eqBandGains
+                    val amplitudes = List(16) { index ->
+                        val baseFreq = (index + 1) * 0.4
+                        val eqFactor = if (index < eqGains.size) (eqGains[index] + 12f) / 24f else 0.5f
+                        val wave1 = (sin(step * baseFreq + index * 0.5) + 1.0) / 2.0
+                        val wave2 = (cos(step * 1.5 - index * 0.3) + 1.0) / 2.0
+                        val bassBoostEffect = if (index < 4) bass * 0.35f else 0f
+                        val raw = (wave1 * 0.6 + wave2 * 0.4) * (0.4f + eqFactor * 0.6f) + bassBoostEffect
+                        max(0.08f, min(1.0f, raw.toFloat()))
+                    }
+                    visualizerComputeTicks++
+                    _visualizerAmplitudes.value = amplitudes
+                    step += 0.2
+                    delay(66L)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {

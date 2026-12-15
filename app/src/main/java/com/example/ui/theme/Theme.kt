@@ -11,12 +11,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.data.model.AppThemePreset
+import com.example.data.model.CustomThemeStudioData
+import com.example.data.model.DisplayCustomizationSettings
+import com.example.data.model.IconCustomizationSettings
 import com.example.data.model.UiInterfaceStyle
 import kotlin.math.max
 import kotlin.math.min
 
+@Immutable
 data class CustomThemeConfig(
     val uiInterfaceStyle: UiInterfaceStyle = UiInterfaceStyle.IOS_26,
     val themePalette: ThemePaletteOption = ThemePaletteOption.KOMI_INDUSTRIAL,
@@ -28,7 +35,11 @@ data class CustomThemeConfig(
     val customButtonHex: String = "",
     val customIconHex: String = "",
     val glassTransparency: Float = 0.25f,
-    val blurIntensity: Float = 24f
+    val blurIntensity: Float = 24f,
+    val appThemePreset: AppThemePreset = AppThemePreset.KOMI_INDUSTRIAL,
+    val customStudioTheme: CustomThemeStudioData? = null,
+    val displaySettings: DisplayCustomizationSettings = DisplayCustomizationSettings(),
+    val iconSettings: IconCustomizationSettings = IconCustomizationSettings()
 )
 
 @Immutable
@@ -45,7 +56,15 @@ data class NeoBrutalColors(
     val buttonBg: Color = NeoBrutalPink,
     val onButtonBg: Color = Color.White,
     val iconPrimary: Color = NeoBrutalTextPrimary,
+    val sliderColor: Color = NeoBrutalPink,
+    val progressBarColor: Color = NeoBrutalPink,
+    val selectedTabBg: Color = NeoBrutalPink,
+    val onSelectedTabBg: Color = Color.White,
     val cornerRadius: Dp = 5.dp,
+    val borderWidth: Dp = 2.dp,
+    val shadowOffsetX: Dp = 2.5.dp,
+    val shadowOffsetY: Dp = 3.5.dp,
+    val iconSizeScale: Float = 1.0f,
     val seekTrack: Color = NeoBrutalSeekTrack,
     val sectionHeaderAccent: Color = Color(0xFFB31D1D),
     val onPink: Color = Color.White,
@@ -62,8 +81,9 @@ val MaterialTheme.neoBrutal: NeoBrutalColors
     get() = LocalNeoBrutalColors.current
 
 /**
- * Pure JVM-testable theme resolution engine guaranteeing accessible Light, Dark & System Auto
- * color contrast without ever inverting album artwork or visualizers.
+ * Pure JVM-testable theme resolution engine guaranteeing accessible Light, Dark, System Auto,
+ * all 15 App Themes, and 13-slot Custom Theme Studio color contrast without ever inverting
+ * album artwork or visualizers.
  */
 object SoniqThemeEngine {
 
@@ -71,6 +91,21 @@ object SoniqThemeEngine {
         themeConfig: CustomThemeConfig,
         systemIsDark: Boolean = false
     ): NeoBrutalColors {
+        val iconScale = themeConfig.iconSettings.iconSizeScale.coerceIn(0.85f, 1.25f)
+
+        // 1. Custom 13-color Theme Studio active
+        if (themeConfig.appThemePreset == AppThemePreset.CUSTOM_THEME && themeConfig.customStudioTheme != null) {
+            return resolveStudioTheme(themeConfig.customStudioTheme, iconScale)
+        }
+
+        // 2. Non-default Rich App Theme Preset (14 additional professionally designed themes)
+        if (themeConfig.appThemePreset != AppThemePreset.KOMI_INDUSTRIAL &&
+            themeConfig.appThemePreset != AppThemePreset.CUSTOM_THEME
+        ) {
+            return resolveAppThemePreset(themeConfig, iconScale)
+        }
+
+        // 3. Default KOMI / Classic 8-Palette engine (100% backward compatible)
         val palette = themeConfig.themePalette
         val isDark = when (themeConfig.backgroundMode) {
             BackgroundThemeMode.SYSTEM_AUTO -> systemIsDark
@@ -170,7 +205,8 @@ object SoniqThemeEngine {
             effectivePink
         }
 
-        val customIconParsed = parseHexColorOrNull(themeConfig.customIconHex)
+        val customIconHexEffective = themeConfig.customIconHex.ifBlank { themeConfig.iconSettings.accentHexOverride }
+        val customIconParsed = parseHexColorOrNull(customIconHexEffective)
         val effectiveIconPrimary = if (customIconParsed != null) {
             adaptAccentForSurface(customIconParsed, isDark)
         } else {
@@ -195,12 +231,127 @@ object SoniqThemeEngine {
             buttonBg = effectiveButtonBg,
             onButtonBg = onButtonColor,
             iconPrimary = effectiveIconPrimary,
+            sliderColor = effectiveButtonBg,
+            progressBarColor = effectiveButtonBg,
+            selectedTabBg = effectiveButtonBg,
+            onSelectedTabBg = onButtonColor,
             cornerRadius = 5.dp,
+            borderWidth = 2.dp,
+            shadowOffsetX = 2.5.dp,
+            shadowOffsetY = 3.5.dp,
+            iconSizeScale = iconScale,
             seekTrack = if (isDark) Color(0xFF393646) else Color(0xFFD6CEBE),
             sectionHeaderAccent = if (isDark) effectiveYellow else effectivePink,
             onPink = onPinkColor,
             onYellow = onYellowColor,
             onCyan = onCyanColor,
+            isDark = isDark
+        )
+    }
+
+    private fun resolveAppThemePreset(
+        themeConfig: CustomThemeConfig,
+        iconScale: Float
+    ): NeoBrutalColors {
+        val p = themeConfig.appThemePreset
+        val bg = parseHexColorOrNull(p.backgroundHex) ?: NeoBrutalBg
+        val isDark = p.isDark || bg.luminance() < 0.42f
+        val card = parseHexColorOrNull(p.cardHex) ?: if (isDark) DarkSurface else Color.White
+        val primary = parseHexColorOrNull(p.primaryHex) ?: NeoBrutalPink
+        val secondary = parseHexColorOrNull(p.secondaryHex) ?: NeoBrutalCyan
+        val accent = parseHexColorOrNull(p.accentHex) ?: NeoBrutalYellow
+        val customBtn = parseHexColorOrNull(themeConfig.customButtonHex)
+        val buttonBg = customBtn ?: (parseHexColorOrNull(p.buttonHex) ?: primary)
+        val customIcon = parseHexColorOrNull(themeConfig.customIconHex.ifBlank { themeConfig.iconSettings.accentHexOverride })
+        val iconColor = customIcon ?: (parseHexColorOrNull(p.iconHex) ?: if (isDark) Color.White else Color(0xFF111111))
+        val textPrimary = parseHexColorOrNull(p.textPrimaryHex) ?: if (isDark) Color.White else Color(0xFF111111)
+        val textSecondary = parseHexColorOrNull(p.textSecondaryHex) ?: if (isDark) Color(0xFFBDBDBD) else Color(0xFF555555)
+        val border = parseHexColorOrNull(p.borderHex) ?: if (isDark) Color(0xFF333333) else Color(0xFF111111)
+        val shadow = parseHexColorOrNull(p.shadowHex) ?: Color(0xFF000000)
+        val slider = parseHexColorOrNull(p.sliderHex) ?: primary
+        val progress = parseHexColorOrNull(p.progressBarHex) ?: primary
+        val selectedTab = parseHexColorOrNull(p.selectedTabHex) ?: buttonBg
+
+        val shadowOff = p.shadowOffsetDp.coerceIn(0f, 5f)
+        return NeoBrutalColors(
+            background = bg,
+            card = card,
+            textPrimary = textPrimary,
+            textSecondary = textSecondary,
+            border = border,
+            shadow = shadow,
+            pink = primary,
+            yellow = accent,
+            cyan = secondary,
+            buttonBg = buttonBg,
+            onButtonBg = accessibleForegroundOn(buttonBg),
+            iconPrimary = iconColor,
+            sliderColor = slider,
+            progressBarColor = progress,
+            selectedTabBg = selectedTab,
+            onSelectedTabBg = accessibleForegroundOn(selectedTab),
+            cornerRadius = p.cornerRadiusDp.coerceIn(2f, 24f).dp,
+            borderWidth = p.borderWidthDp.coerceIn(0.5f, 3f).dp,
+            shadowOffsetX = (shadowOff * 0.8f).dp,
+            shadowOffsetY = shadowOff.dp,
+            iconSizeScale = iconScale,
+            seekTrack = if (isDark) Color(0xFF323442) else Color(0xFFD8D8DF),
+            sectionHeaderAccent = primary,
+            onPink = accessibleForegroundOn(primary),
+            onYellow = accessibleForegroundOn(accent),
+            onCyan = accessibleForegroundOn(secondary),
+            isDark = isDark
+        )
+    }
+
+    fun resolveStudioTheme(
+        studio: CustomThemeStudioData,
+        iconScale: Float = 1.0f
+    ): NeoBrutalColors {
+        val bg = parseHexColorOrNull(studio.backgroundHex) ?: NeoBrutalBg
+        val isDark = bg.luminance() < 0.42f
+        val card = parseHexColorOrNull(studio.cardHex) ?: if (isDark) DarkSurface else Color.White
+        val primary = parseHexColorOrNull(studio.primaryHex) ?: NeoBrutalPink
+        val secondary = parseHexColorOrNull(studio.secondaryHex) ?: NeoBrutalCyan
+        val accent = parseHexColorOrNull(studio.accentHex) ?: NeoBrutalYellow
+        val buttonBg = parseHexColorOrNull(studio.buttonHex) ?: primary
+        val icon = parseHexColorOrNull(studio.iconHex) ?: if (isDark) Color.White else Color(0xFF111111)
+        val textPrimary = parseHexColorOrNull(studio.textHex) ?: if (isDark) Color.White else Color(0xFF111111)
+        val textSecondary = textPrimary.copy(alpha = 0.70f)
+        val border = parseHexColorOrNull(studio.borderHex) ?: if (isDark) Color(0xFFE5E5E5) else Color(0xFF111111)
+        val shadow = parseHexColorOrNull(studio.shadowHex) ?: Color(0xFF000000)
+        val slider = parseHexColorOrNull(studio.sliderHex) ?: primary
+        val progressBar = parseHexColorOrNull(studio.progressBarHex) ?: primary
+        val selectedTab = parseHexColorOrNull(studio.selectedTabHex) ?: buttonBg
+
+        val shadowOff = studio.shadowOffsetDp.coerceIn(0f, 5f)
+        return NeoBrutalColors(
+            background = bg,
+            card = card,
+            textPrimary = textPrimary,
+            textSecondary = textSecondary,
+            border = border,
+            shadow = shadow,
+            pink = primary,
+            yellow = accent,
+            cyan = secondary,
+            buttonBg = buttonBg,
+            onButtonBg = accessibleForegroundOn(buttonBg),
+            iconPrimary = icon,
+            sliderColor = slider,
+            progressBarColor = progressBar,
+            selectedTabBg = selectedTab,
+            onSelectedTabBg = accessibleForegroundOn(selectedTab),
+            cornerRadius = studio.cornerRadiusDp.coerceIn(0f, 24f).dp,
+            borderWidth = studio.borderWidthDp.coerceIn(0f, 3.5f).dp,
+            shadowOffsetX = (shadowOff * 0.8f).dp,
+            shadowOffsetY = shadowOff.dp,
+            iconSizeScale = iconScale,
+            seekTrack = if (isDark) Color(0xFF393646) else Color(0xFFD6CEBE),
+            sectionHeaderAccent = primary,
+            onPink = accessibleForegroundOn(primary),
+            onYellow = accessibleForegroundOn(accent),
+            onCyan = accessibleForegroundOn(secondary),
             isDark = isDark
         )
     }
@@ -253,6 +404,13 @@ object SoniqThemeEngine {
         return if (background.luminance() > 0.42f) Color(0xFF111111) else Color.White
     }
 
+    fun formatColorHex(color: Color): String {
+        val r = (color.red * 255f).toInt().coerceIn(0, 255)
+        val g = (color.green * 255f).toInt().coerceIn(0, 255)
+        val b = (color.blue * 255f).toInt().coerceIn(0, 255)
+        return String.format("#%02X%02X%02X", r, g, b)
+    }
+
     /**
      * Pure hex parser independent of android.graphics.Color so JVM unit tests run natively.
      */
@@ -301,58 +459,60 @@ fun SoniqTheme(
     val effectiveYellow = neoBrutalColors.yellow
     val effectiveCyan = neoBrutalColors.cyan
 
-    val colorScheme = if (!isDark) {
-        lightColorScheme(
-            primary = neoBrutalColors.buttonBg,
-            onPrimary = neoBrutalColors.onButtonBg,
-            primaryContainer = effectiveYellow,
-            onPrimaryContainer = neoBrutalColors.onYellow,
-            secondary = effectiveCyan,
-            onSecondary = neoBrutalColors.onCyan,
-            secondaryContainer = Color(0xFFEDE6D6),
-            onSecondaryContainer = effectiveTextPrimary,
-            tertiary = effectiveYellow,
-            onTertiary = neoBrutalColors.onYellow,
-            background = effectiveBg,
-            onBackground = effectiveTextPrimary,
-            surface = effectiveCard,
-            onSurface = effectiveTextPrimary,
-            surfaceVariant = Color(0xFFEDE6D6),
-            onSurfaceVariant = effectiveTextSecondary,
-            surfaceContainerLowest = effectiveCard,
-            surfaceContainerLow = effectiveCard,
-            surfaceContainer = effectiveCard,
-            surfaceContainerHigh = effectiveCard,
-            surfaceContainerHighest = Color(0xFFE3DAC6),
-            outline = effectiveBorder,
-            outlineVariant = effectiveBorder
-        )
-    } else {
-        darkColorScheme(
-            primary = neoBrutalColors.buttonBg,
-            onPrimary = neoBrutalColors.onButtonBg,
-            primaryContainer = effectiveYellow,
-            onPrimaryContainer = neoBrutalColors.onYellow,
-            secondary = effectiveCyan,
-            onSecondary = neoBrutalColors.onCyan,
-            secondaryContainer = Color(0xFF2B2823),
-            onSecondaryContainer = effectiveTextPrimary,
-            tertiary = effectiveYellow,
-            onTertiary = neoBrutalColors.onYellow,
-            background = effectiveBg,
-            onBackground = effectiveTextPrimary,
-            surface = effectiveCard,
-            onSurface = effectiveTextPrimary,
-            surfaceVariant = Color(0xFF26231F),
-            onSurfaceVariant = effectiveTextSecondary,
-            surfaceContainerLowest = effectiveBg,
-            surfaceContainerLow = effectiveCard,
-            surfaceContainer = effectiveCard,
-            surfaceContainerHigh = Color(0xFF26231F),
-            surfaceContainerHighest = Color(0xFF312E29),
-            outline = effectiveBorder,
-            outlineVariant = effectiveBorder
-        )
+    val colorScheme = remember(neoBrutalColors) {
+        if (!isDark) {
+            lightColorScheme(
+                primary = neoBrutalColors.buttonBg,
+                onPrimary = neoBrutalColors.onButtonBg,
+                primaryContainer = effectiveYellow,
+                onPrimaryContainer = neoBrutalColors.onYellow,
+                secondary = effectiveCyan,
+                onSecondary = neoBrutalColors.onCyan,
+                secondaryContainer = Color(0xFFEDE6D6),
+                onSecondaryContainer = effectiveTextPrimary,
+                tertiary = effectiveYellow,
+                onTertiary = neoBrutalColors.onYellow,
+                background = effectiveBg,
+                onBackground = effectiveTextPrimary,
+                surface = effectiveCard,
+                onSurface = effectiveTextPrimary,
+                surfaceVariant = Color(0xFFEDE6D6),
+                onSurfaceVariant = effectiveTextSecondary,
+                surfaceContainerLowest = effectiveCard,
+                surfaceContainerLow = effectiveCard,
+                surfaceContainer = effectiveCard,
+                surfaceContainerHigh = effectiveCard,
+                surfaceContainerHighest = Color(0xFFE3DAC6),
+                outline = effectiveBorder,
+                outlineVariant = effectiveBorder
+            )
+        } else {
+            darkColorScheme(
+                primary = neoBrutalColors.buttonBg,
+                onPrimary = neoBrutalColors.onButtonBg,
+                primaryContainer = effectiveYellow,
+                onPrimaryContainer = neoBrutalColors.onYellow,
+                secondary = effectiveCyan,
+                onSecondary = neoBrutalColors.onCyan,
+                secondaryContainer = Color(0xFF2B2823),
+                onSecondaryContainer = effectiveTextPrimary,
+                tertiary = effectiveYellow,
+                onTertiary = neoBrutalColors.onYellow,
+                background = effectiveBg,
+                onBackground = effectiveTextPrimary,
+                surface = effectiveCard,
+                onSurface = effectiveTextPrimary,
+                surfaceVariant = Color(0xFF26231F),
+                onSurfaceVariant = effectiveTextSecondary,
+                surfaceContainerLowest = effectiveBg,
+                surfaceContainerLow = effectiveCard,
+                surfaceContainer = effectiveCard,
+                surfaceContainerHigh = Color(0xFF26231F),
+                surfaceContainerHighest = Color(0xFF312E29),
+                outline = effectiveBorder,
+                outlineVariant = effectiveBorder
+            )
+        }
     }
 
     val liquidGlassTheme = remember(themeConfig, neoBrutalColors) {
@@ -375,10 +535,21 @@ fun SoniqTheme(
         )
     }
 
+    val baseDensity = LocalDensity.current
+    val customDensity = remember(baseDensity, themeConfig.displaySettings) {
+        val ds = themeConfig.displaySettings
+        val safeFontScale = (baseDensity.fontScale * ds.fontScale * ds.interfaceScaleMode.scaleMultiplier)
+            .coerceIn(0.75f, 1.55f)
+        val safeDensity = (baseDensity.density * ds.densityScale)
+            .coerceIn(baseDensity.density * 0.85f, baseDensity.density * 1.18f)
+        Density(density = safeDensity, fontScale = safeFontScale)
+    }
+
     CompositionLocalProvider(
         LocalThemeConfig provides themeConfig,
         LocalNeoBrutalColors provides neoBrutalColors,
-        LocalLiquidGlassTheme provides liquidGlassTheme
+        LocalLiquidGlassTheme provides liquidGlassTheme,
+        LocalDensity provides customDensity
     ) {
         MaterialTheme(
             colorScheme = colorScheme,

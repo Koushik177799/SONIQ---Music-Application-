@@ -72,6 +72,7 @@ import com.example.util.DisplayRefreshRateState
 import com.example.util.PerformanceMetricsSnapshot
 import com.example.util.SoniqPerformanceMonitor
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.flowOn
@@ -121,8 +122,25 @@ enum class SoniqSubScreen {
     SMART_SCANNER_SETTINGS,
     DUPLICATE_SONGS,
     EXCLUDED_FILES,
-    SONG_ORDER_MANAGEMENT
+    SONG_ORDER_MANAGEMENT,
+    THEME_STUDIO,
+    HOME_CUSTOMIZATION,
+    PLAYER_CUSTOMIZATION,
+    LYRICS_CUSTOMIZATION,
+    NAV_CUSTOMIZATION,
+    ICONS_PERSONALIZATION,
+    ANIMATIONS_CUSTOMIZATION,
+    DISPLAY_PERFORMANCE,
+    PROFILES_MANAGER
 }
+
+@Immutable
+data class AudioHardwareCapabilities(
+    val activeOutputDevices: List<String> = listOf("Phone Speaker"),
+    val supportedFormats: List<String> = listOf("FLAC (Lossless)", "WAV (PCM)", "MP3", "AAC / M4A", "OGG Vorbis", "OPUS"),
+    val maxSupportedSampleRateHz: Int = 48000,
+    val supportsSpatialAudioHardware: Boolean = false
+)
 
 class SoniqViewModel(application: Application) : AndroidViewModel(application), MusicPlaybackService.ServicePlaybackCallback {
 
@@ -185,11 +203,8 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
     val genres: StateFlow<List<LocalGenre>> = repository.getLocalGenres()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val recentlyAddedTracks: StateFlow<List<Track>> = allTracks.stateIn(
-        viewModelScope,
-        SharingStarted.WhileSubscribed(5000),
-        emptyList()
-    )
+    val recentlyAddedTracks: StateFlow<List<Track>>
+        get() = allTracks
 
     val recentlyPlayedTracks: StateFlow<List<Track>> = combine(allTracks, repository.getRecentHistory()) { tracks, history ->
         if (history.isNotEmpty()) {
@@ -371,10 +386,13 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    private val settingsPersistLock = Any()
+
     fun persistSettings() {
-        val snapshot = _playerSettings.value
         viewModelScope.launch(Dispatchers.IO) {
-            settingsRepository.saveSettings(snapshot)
+            synchronized(settingsPersistLock) {
+                settingsRepository.saveSettings(_playerSettings.value)
+            }
         }
     }
 
@@ -544,12 +562,15 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
                 }
         }
 
-        // Single Source of Truth Synchronization:
-        // Automatically sync currently playing track and active queue whenever Room database updates
-        viewModelScope.launch {
+        // Single Source of Truth Synchronization (offloaded to Dispatchers.Default so large libraries
+        // never allocate 10k-entry HashMaps on the Main UI thread).
+        viewModelScope.launch(Dispatchers.Default) {
             allTracks.collect { tracks ->
-                val trackMap = tracks.associateBy { it.id }
                 val current = audioEngine.playbackState.value.currentTrack
+                val existingQueue = _queue.value
+                if (current == null && existingQueue.isEmpty()) return@collect
+
+                val trackMap = tracks.associateBy { it.id }
                 if (current != null) {
                     trackMap[current.id]?.let { updated ->
                         if (updated.isFavorite != current.isFavorite || updated.coverUrl != current.coverUrl) {
@@ -557,7 +578,6 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
                         }
                     }
                 }
-                val existingQueue = _queue.value
                 if (existingQueue.isNotEmpty()) {
                     var changed = false
                     val updatedQueue = existingQueue.map { qTrack ->
@@ -1318,6 +1338,7 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
             AccentColorTheme.PINK
         }
         _playerSettings.value = current.copy(
+            appThemePreset = com.example.data.model.AppThemePreset.KOMI_INDUSTRIAL,
             themePalette = palette,
             accentTheme = nextAccent,
             isDarkMode = palette.isDarkPalette,
@@ -1411,6 +1432,7 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
     fun toggleDarkMode(isDark: Boolean) {
         val newBg = if (isDark) BackgroundThemeMode.DARK else BackgroundThemeMode.LIGHT
         _playerSettings.value = _playerSettings.value.copy(
+            appThemePreset = com.example.data.model.AppThemePreset.KOMI_INDUSTRIAL,
             isDarkMode = isDark,
             bgTheme = newBg
         )
@@ -1419,6 +1441,7 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
 
     fun updateBackgroundTheme(mode: BackgroundThemeMode) {
         _playerSettings.value = _playerSettings.value.copy(
+            appThemePreset = com.example.data.model.AppThemePreset.KOMI_INDUSTRIAL,
             bgTheme = mode,
             isDarkMode = (mode != BackgroundThemeMode.LIGHT && mode != BackgroundThemeMode.PURE_WHITE && mode != BackgroundThemeMode.SYSTEM_AUTO)
         )
@@ -1532,6 +1555,308 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
     fun updateVisualizerType(type: VisualizerType) {
         _playerSettings.value = _playerSettings.value.copy(visualizerType = type)
         persistSettings()
+    }
+
+    // ── Deep Customization Engine APIs ─────────────────────────────────────────
+
+    fun selectAppThemePreset(preset: com.example.data.model.AppThemePreset) {
+        val updatedBg = when (preset) {
+            com.example.data.model.AppThemePreset.AMOLED_BLACK -> BackgroundThemeMode.AMOLED_BLACK
+            com.example.data.model.AppThemePreset.MINIMAL_WHITE -> BackgroundThemeMode.PURE_WHITE
+            com.example.data.model.AppThemePreset.MIDNIGHT_BLUE -> BackgroundThemeMode.MIDNIGHT_BLUE
+            com.example.data.model.AppThemePreset.PURPLE_GALAXY -> BackgroundThemeMode.PURPLE
+            com.example.data.model.AppThemePreset.CUSTOM_THEME -> BackgroundThemeMode.CUSTOM_THEME
+            com.example.data.model.AppThemePreset.KOMI_INDUSTRIAL -> BackgroundThemeMode.LIGHT
+            else -> if (preset.isDark) BackgroundThemeMode.DARK else BackgroundThemeMode.LIGHT
+        }
+        _playerSettings.value = _playerSettings.value.copy(
+            appThemePreset = preset,
+            bgTheme = updatedBg,
+            isDarkMode = preset.isDark
+        )
+        persistSettings()
+    }
+
+    fun updateActiveCustomTheme(
+        activateCustomTheme: Boolean = true,
+        transform: (com.example.data.model.CustomThemeStudioData) -> com.example.data.model.CustomThemeStudioData
+    ) {
+        val cur = _playerSettings.value
+        val updated = transform(cur.activeCustomTheme)
+        _playerSettings.value = cur.copy(
+            activeCustomTheme = updated,
+            appThemePreset = if (activateCustomTheme) com.example.data.model.AppThemePreset.CUSTOM_THEME else cur.appThemePreset
+        )
+        persistSettings()
+    }
+
+    fun saveCustomTheme(name: String, themeData: com.example.data.model.CustomThemeStudioData = _playerSettings.value.activeCustomTheme): com.example.data.model.CustomThemeStudioData {
+        val trimmed = name.trim().ifBlank { "Custom Theme ${_playerSettings.value.savedCustomThemes.size + 1}" }
+        val newEntry = themeData.copy(
+            id = "theme_${System.currentTimeMillis()}_${_playerSettings.value.savedCustomThemes.size}",
+            name = trimmed
+        )
+        _playerSettings.value = _playerSettings.value.copy(
+            activeCustomTheme = newEntry,
+            savedCustomThemes = _playerSettings.value.savedCustomThemes + newEntry,
+            appThemePreset = com.example.data.model.AppThemePreset.CUSTOM_THEME
+        )
+        persistSettings()
+        return newEntry
+    }
+
+    fun applySavedCustomTheme(themeId: String) {
+        val target = _playerSettings.value.savedCustomThemes.find { it.id == themeId } ?: return
+        _playerSettings.value = _playerSettings.value.copy(
+            activeCustomTheme = target,
+            appThemePreset = com.example.data.model.AppThemePreset.CUSTOM_THEME
+        )
+        persistSettings()
+    }
+
+    fun renameSavedCustomTheme(themeId: String, newName: String) {
+        val trimmed = newName.trim()
+        if (trimmed.isEmpty()) return
+        val cur = _playerSettings.value
+        _playerSettings.value = cur.copy(
+            savedCustomThemes = cur.savedCustomThemes.map { if (it.id == themeId) it.copy(name = trimmed) else it },
+            activeCustomTheme = if (cur.activeCustomTheme.id == themeId) cur.activeCustomTheme.copy(name = trimmed) else cur.activeCustomTheme
+        )
+        persistSettings()
+    }
+
+    fun duplicateSavedCustomTheme(themeId: String): com.example.data.model.CustomThemeStudioData? {
+        val source = _playerSettings.value.savedCustomThemes.find { it.id == themeId } ?: return null
+        return saveCustomTheme("${source.name} Copy", source)
+    }
+
+    fun deleteSavedCustomTheme(themeId: String) {
+        val cur = _playerSettings.value
+        _playerSettings.value = cur.copy(
+            savedCustomThemes = cur.savedCustomThemes.filterNot { it.id == themeId }
+        )
+        persistSettings()
+    }
+
+    fun resetThemeToDefault() {
+        _playerSettings.value = _playerSettings.value.copy(
+            appThemePreset = com.example.data.model.AppThemePreset.KOMI_INDUSTRIAL,
+            themePalette = ThemePaletteOption.KOMI_INDUSTRIAL,
+            bgTheme = BackgroundThemeMode.LIGHT,
+            accentTheme = AccentColorTheme.KOMI_RED,
+            customAccentHex = "#E12626",
+            customBgHex = "#F5EFE2",
+            customButtonHex = "",
+            customIconHex = "",
+            isDarkMode = false,
+            activeCustomTheme = com.example.data.model.CustomThemeStudioData()
+        )
+        persistSettings()
+    }
+
+    fun updateHomeCustomization(transform: (com.example.data.model.HomeCustomizationSettings) -> com.example.data.model.HomeCustomizationSettings) {
+        _playerSettings.value = _playerSettings.value.copy(
+            homeCustomization = transform(_playerSettings.value.homeCustomization)
+        )
+        persistSettings()
+    }
+
+    fun updatePlayerCustomization(transform: (com.example.data.model.PlayerCustomizationSettings) -> com.example.data.model.PlayerCustomizationSettings) {
+        val updated = transform(_playerSettings.value.playerCustomization)
+        val mappedLegacyLayout = if (updated.layoutStyle == com.example.data.model.FullPlayerLayoutStyle.FULLSCREEN_LYRICS) {
+            PlayerLayout.FULLSCREEN_LYRICS
+        } else {
+            PlayerLayout.CLASSIC_PLAYER
+        }
+        _playerSettings.value = _playerSettings.value.copy(
+            playerCustomization = updated,
+            playerLayout = mappedLegacyLayout
+        )
+        persistSettings()
+    }
+
+    fun updateNavCustomization(transform: (com.example.data.model.NavigationCustomizationSettings) -> com.example.data.model.NavigationCustomizationSettings) {
+        _playerSettings.value = _playerSettings.value.copy(
+            navCustomization = transform(_playerSettings.value.navCustomization)
+        )
+        persistSettings()
+    }
+
+    fun updateIconCustomization(transform: (com.example.data.model.IconCustomizationSettings) -> com.example.data.model.IconCustomizationSettings) {
+        _playerSettings.value = _playerSettings.value.copy(
+            iconCustomization = transform(_playerSettings.value.iconCustomization)
+        )
+        persistSettings()
+    }
+
+    fun updateGranularAnimations(transform: (com.example.data.model.GranularAnimationSettings) -> com.example.data.model.GranularAnimationSettings) {
+        _playerSettings.value = _playerSettings.value.copy(
+            granularAnimations = transform(_playerSettings.value.granularAnimations)
+        )
+        persistSettings()
+    }
+
+    fun updateDisplayCustomization(transform: (com.example.data.model.DisplayCustomizationSettings) -> com.example.data.model.DisplayCustomizationSettings) {
+        val cur = _playerSettings.value
+        val updated = transform(cur.displayCustomization)
+        val newAnimMode = when {
+            updated.batteryFriendlyMode -> AnimationPerformanceMode.MINIMAL
+            updated.reducedMotion && cur.animationPerformanceMode == AnimationPerformanceMode.FULL -> AnimationPerformanceMode.REDUCED
+            else -> cur.animationPerformanceMode
+        }
+        val newRefresh = if (updated.batteryFriendlyMode && cur.preferredRefreshRate.targetHz > 60) {
+            RefreshRateOption.HZ_60
+        } else {
+            cur.preferredRefreshRate
+        }
+        _playerSettings.value = cur.copy(
+            displayCustomization = updated,
+            animationPerformanceMode = newAnimMode,
+            preferredRefreshRate = newRefresh
+        )
+        persistSettings()
+    }
+
+    fun updateNotificationSettings(
+        showPlaybackNotifications: Boolean = _playerSettings.value.showPlaybackNotifications,
+        showLockScreenControls: Boolean = _playerSettings.value.showLockScreenControls,
+        showNotificationArtwork: Boolean = _playerSettings.value.showNotificationArtwork
+    ) {
+        _playerSettings.value = _playerSettings.value.copy(
+            showPlaybackNotifications = showPlaybackNotifications,
+            showLockScreenControls = showLockScreenControls,
+            showNotificationArtwork = showNotificationArtwork
+        )
+        persistSettings()
+    }
+
+    // ── Customization Profiles & Export / Import ───────────────────────────────
+
+    fun saveCustomizationProfile(name: String): com.example.data.model.CustomizationProfile {
+        val cur = _playerSettings.value
+        val trimmed = name.trim().ifBlank { "Profile ${cur.savedProfiles.size + 1}" }
+        val snapshot = settingsRepository.exportCustomizationJson(cur)
+        val profile = com.example.data.model.CustomizationProfile(
+            id = "profile_${System.currentTimeMillis()}_${cur.savedProfiles.size}",
+            name = trimmed,
+            createdAtMs = System.currentTimeMillis(),
+            snapshotJson = snapshot
+        )
+        _playerSettings.value = cur.copy(
+            savedProfiles = cur.savedProfiles + profile,
+            activeProfileId = profile.id
+        )
+        persistSettings()
+        return profile
+    }
+
+    fun switchCustomizationProfile(profileId: String): Boolean {
+        val cur = _playerSettings.value
+        val profile = cur.savedProfiles.find { it.id == profileId } ?: return false
+        val imported = settingsRepository.importCustomizationJson(cur, profile.snapshotJson) ?: return false
+        _playerSettings.value = imported.copy(
+            savedProfiles = cur.savedProfiles,
+            activeProfileId = profile.id
+        )
+        persistSettings()
+        return true
+    }
+
+    fun renameCustomizationProfile(profileId: String, newName: String) {
+        val trimmed = newName.trim()
+        if (trimmed.isEmpty()) return
+        val cur = _playerSettings.value
+        _playerSettings.value = cur.copy(
+            savedProfiles = cur.savedProfiles.map { if (it.id == profileId) it.copy(name = trimmed) else it }
+        )
+        persistSettings()
+    }
+
+    fun duplicateCustomizationProfile(profileId: String): com.example.data.model.CustomizationProfile? {
+        val cur = _playerSettings.value
+        val source = cur.savedProfiles.find { it.id == profileId } ?: return null
+        val dup = source.copy(
+            id = "profile_${System.currentTimeMillis()}_${cur.savedProfiles.size}",
+            name = "${source.name} Copy",
+            createdAtMs = System.currentTimeMillis()
+        )
+        _playerSettings.value = cur.copy(savedProfiles = cur.savedProfiles + dup)
+        persistSettings()
+        return dup
+    }
+
+    fun deleteCustomizationProfile(profileId: String) {
+        val cur = _playerSettings.value
+        _playerSettings.value = cur.copy(
+            savedProfiles = cur.savedProfiles.filterNot { it.id == profileId },
+            activeProfileId = if (cur.activeProfileId == profileId) null else cur.activeProfileId
+        )
+        persistSettings()
+    }
+
+    fun exportCurrentCustomizationJson(): String {
+        return settingsRepository.exportCustomizationJson(_playerSettings.value)
+    }
+
+    fun importCustomizationFromJson(rawJson: String): Boolean {
+        val cur = _playerSettings.value
+        val imported = settingsRepository.importCustomizationJson(cur, rawJson) ?: return false
+        _playerSettings.value = imported
+        persistSettings()
+        return true
+    }
+
+    fun restoreDefaultAppearance() {
+        val cur = _playerSettings.value
+        val defaults = PlayerSettings()
+        _playerSettings.value = defaults.copy(
+            smartScannerSettings = cur.smartScannerSettings,
+            customSongOrderIds = cur.customSongOrderIds,
+            homeSortOption = cur.homeSortOption,
+            homeSortAscending = cur.homeSortAscending,
+            songLyricsOffsets = cur.songLyricsOffsets,
+            savedCustomThemes = cur.savedCustomThemes,
+            savedProfiles = cur.savedProfiles,
+            activeProfileId = null
+        )
+        persistSettings()
+    }
+
+    fun getAudioHardwareCapabilities(): AudioHardwareCapabilities {
+        val ctx = getApplication<Application>()
+        val audioManager = ctx.getSystemService(android.content.Context.AUDIO_SERVICE) as? android.media.AudioManager
+        val outputs = mutableListOf<String>()
+        var maxSampleRate = 48000
+        try {
+            val devices = audioManager?.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS).orEmpty()
+            for (d in devices) {
+                val label = when (d.type) {
+                    android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "Built-in Speaker"
+                    android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+                    android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET -> "Wired Headphones (3.5mm)"
+                    android.media.AudioDeviceInfo.TYPE_USB_HEADSET,
+                    android.media.AudioDeviceInfo.TYPE_USB_DEVICE -> "USB-C DAC / Audio"
+                    android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> "Bluetooth A2DP (${d.productName})"
+                    android.media.AudioDeviceInfo.TYPE_BLE_HEADSET -> "Bluetooth LE Audio"
+                    android.media.AudioDeviceInfo.TYPE_HDMI -> "HDMI Digital Out"
+                    else -> null
+                }
+                if (label != null && label !in outputs) outputs.add(label)
+                d.sampleRates.maxOrNull()?.let { if (it > maxSampleRate) maxSampleRate = it }
+            }
+        } catch (_: Exception) {}
+        if (outputs.isEmpty()) outputs.add("Built-in Audio Output")
+        val spatialSupported = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S_V2) {
+            try {
+                audioManager?.spatializer?.isAvailable == true && audioManager.spatializer.isEnabled
+            } catch (_: Exception) { false }
+        } else false
+        return AudioHardwareCapabilities(
+            activeOutputDevices = outputs,
+            supportedFormats = listOf("FLAC (Lossless Hi-Res)", "WAV (PCM)", "MP3", "AAC / M4A", "OGG Vorbis", "OPUS"),
+            maxSupportedSampleRateHz = maxSampleRate,
+            supportsSpatialAudioHardware = spatialSupported
+        )
     }
 
     // Developer Update Operations

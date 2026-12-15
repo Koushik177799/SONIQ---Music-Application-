@@ -1,26 +1,20 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -115,48 +109,44 @@ fun LiquidGlassCard(
     content: @Composable BoxScope.() -> Unit
 ) {
     val neo = MaterialTheme.neoBrutal
-    val interactionSource = remember { MutableInteractionSource() }
-    val cardBg = if (accentTint != null) {
-        accentTint.copy(alpha = 0.14f)
-    } else {
-        neo.card
+    val effectiveCardBg = remember(accentTint, neo.card) {
+        if (accentTint != null) {
+            val a = 0.14f
+            Color(
+                red = accentTint.red * a + neo.card.red * (1f - a),
+                green = accentTint.green * a + neo.card.green * (1f - a),
+                blue = accentTint.blue * a + neo.card.blue * (1f - a),
+                alpha = 1f
+            )
+        } else {
+            neo.card
+        }
     }
-    val effectiveCardBg = if (accentTint != null) {
-        Color(
-            red = cardBg.red * cardBg.alpha + neo.card.red * (1f - cardBg.alpha),
-            green = cardBg.green * cardBg.alpha + neo.card.green * (1f - cardBg.alpha),
-            blue = cardBg.blue * cardBg.alpha + neo.card.blue * (1f - cardBg.alpha),
-            alpha = 1f
-        )
-    } else neo.card
 
     val effectiveBorder = if (borderWidth < 1.5.dp) 2.dp else borderWidth
+    val clickModifier = if (onClick != null) {
+        val interactionSource = remember { MutableInteractionSource() }
+        Modifier.clickable(
+            interactionSource = interactionSource,
+            indication = LocalIndication.current,
+            onClick = onClick
+        )
+    } else {
+        Modifier
+    }
 
     Box(
         modifier = modifier
-            .drawBehind {
-                val ox = 2.5.dp.toPx()
-                val oy = 3.5.dp.toPx()
-                val cr = 5.dp.toPx()
-                drawRoundRect(
-                    color = neo.shadow,
-                    topLeft = Offset(ox, oy),
-                    size = size,
-                    cornerRadius = CornerRadius(cr, cr)
-                )
-            }
-            .clip(shape)
-            .background(effectiveCardBg)
-            .border(effectiveBorder, neo.border, shape)
-            .then(
-                if (onClick != null) {
-                    Modifier.clickable(
-                        interactionSource = interactionSource,
-                        indication = ripple(color = neo.border.copy(alpha = 0.15f)),
-                        onClick = onClick
-                    )
-                } else Modifier
-            ),
+            .neoBrutalSurface(
+                backgroundColor = effectiveCardBg,
+                borderColor = neo.border,
+                shadowColor = neo.shadow,
+                cornerRadius = 5.dp,
+                borderWidth = effectiveBorder,
+                shadowOffsetX = 2.5.dp,
+                shadowOffsetY = 3.5.dp
+            )
+            .then(clickModifier),
         content = {
             CompositionLocalProvider(LocalContentColor provides neo.textPrimary) {
                 content()
@@ -180,27 +170,24 @@ fun LiquidGlassPill(
     val neo = MaterialTheme.neoBrutal
     val interactionSource = remember { MutableInteractionSource() }
     val bg = if (isSelected) (accentTint ?: neo.buttonBg) else neo.card
-    val fg = if (isSelected) com.example.ui.theme.SoniqThemeEngine.accessibleForegroundOn(bg) else neo.textPrimary
+    val fg = remember(isSelected, bg, neo.textPrimary) {
+        if (isSelected) com.example.ui.theme.SoniqThemeEngine.accessibleForegroundOn(bg) else neo.textPrimary
+    }
 
     Box(
         modifier = modifier
-            .drawBehind {
-                val ox = 2.dp.toPx()
-                val oy = 3.dp.toPx()
-                val cr = 4.dp.toPx()
-                drawRoundRect(
-                    color = neo.shadow,
-                    topLeft = Offset(ox, oy),
-                    size = size,
-                    cornerRadius = CornerRadius(cr, cr)
-                )
-            }
-            .clip(shape)
-            .background(bg)
-            .border(2.dp, neo.border, shape)
+            .neoBrutalSurface(
+                backgroundColor = bg,
+                borderColor = neo.border,
+                shadowColor = neo.shadow,
+                cornerRadius = 4.dp,
+                borderWidth = 2.dp,
+                shadowOffsetX = 2.dp,
+                shadowOffsetY = 3.dp
+            )
             .clickable(
                 interactionSource = interactionSource,
-                indication = ripple(color = neo.border.copy(alpha = 0.15f)),
+                indication = LocalIndication.current,
                 onClick = onClick
             ),
         contentAlignment = Alignment.Center,

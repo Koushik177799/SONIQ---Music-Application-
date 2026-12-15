@@ -39,6 +39,33 @@ val SpaceMonoFontFamily = FontFamily(
     Font(R.font.space_mono, FontWeight.ExtraBold)
 )
 
+val PlayfairDisplayFontFamily = FontFamily(
+    Font(R.font.playfair_display, FontWeight.Normal),
+    Font(R.font.playfair_display, FontWeight.Medium),
+    Font(R.font.playfair_display, FontWeight.SemiBold),
+    Font(R.font.playfair_display, FontWeight.Bold),
+    Font(R.font.playfair_display, FontWeight.ExtraBold)
+)
+
+val PlusJakartaSansFontFamily = FontFamily(
+    Font(R.font.plus_jakarta_sans, FontWeight.Light),
+    Font(R.font.plus_jakarta_sans, FontWeight.Normal),
+    Font(R.font.plus_jakarta_sans, FontWeight.Medium),
+    Font(R.font.plus_jakarta_sans, FontWeight.SemiBold),
+    Font(R.font.plus_jakarta_sans, FontWeight.Bold),
+    Font(R.font.plus_jakarta_sans, FontWeight.ExtraBold)
+)
+
+fun resolveLyricsFontFamily(family: com.example.data.model.LyricsFontFamily): FontFamily = when (family) {
+    com.example.data.model.LyricsFontFamily.SYSTEM_SANS -> FontFamily.SansSerif
+    com.example.data.model.LyricsFontFamily.OSWALD -> OswaldFontFamily
+    com.example.data.model.LyricsFontFamily.ROBOTO_CONDENSED -> RobotoCondensedFontFamily
+    com.example.data.model.LyricsFontFamily.SPACE_GROTESK -> SpaceGroteskFontFamily
+    com.example.data.model.LyricsFontFamily.SPACE_MONO -> SpaceMonoFontFamily
+    com.example.data.model.LyricsFontFamily.PLAYFAIR_SERIF -> PlayfairDisplayFontFamily
+    com.example.data.model.LyricsFontFamily.PLUS_JAKARTA -> PlusJakartaSansFontFamily
+}
+
 fun buildSoniqTypography(option: AppTypographyOption = AppTypographyOption.INDUSTRIAL_CONDENSED): Typography {
     val displayFamily = when (option) {
         AppTypographyOption.INDUSTRIAL_CONDENSED -> OswaldFontFamily

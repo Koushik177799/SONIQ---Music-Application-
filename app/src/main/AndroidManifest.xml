@@ -42,7 +42,8 @@
             android:name=".IconAmoledBlack"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher"
+            android:icon="@drawable/ic_soniq_icon_amoled"
+            android:roundIcon="@drawable/ic_soniq_icon_amoled"
             android:label="@string/app_name"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -55,7 +56,8 @@
             android:name=".IconPureWhite"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher"
+            android:icon="@drawable/ic_soniq_icon_pure_white"
+            android:roundIcon="@drawable/ic_soniq_icon_pure_white"
             android:label="@string/app_name"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -68,7 +70,8 @@
             android:name=".IconElectricBlue"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher"
+            android:icon="@drawable/ic_soniq_icon_electric_blue"
+            android:roundIcon="@drawable/ic_soniq_icon_electric_blue"
             android:label="@string/app_name"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -81,7 +84,8 @@
             android:name=".IconPurpleNeon"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher"
+            android:icon="@drawable/ic_soniq_icon_purple_neon"
+            android:roundIcon="@drawable/ic_soniq_icon_purple_neon"
             android:label="@string/app_name"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -94,7 +98,8 @@
             android:name=".IconRed"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher"
+            android:icon="@drawable/ic_soniq_icon_red"
+            android:roundIcon="@drawable/ic_soniq_icon_red"
             android:label="@string/app_name"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -107,7 +112,8 @@
             android:name=".IconMinimalWhite"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher"
+            android:icon="@drawable/ic_soniq_icon_minimal_white"
+            android:roundIcon="@drawable/ic_soniq_icon_minimal_white"
             android:label="@string/app_name"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -120,7 +126,8 @@
             android:name=".IconMinimalBlack"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher"
+            android:icon="@drawable/ic_soniq_icon_minimal_black"
+            android:roundIcon="@drawable/ic_soniq_icon_minimal_black"
             android:label="@string/app_name"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -133,7 +140,8 @@
             android:name=".IconGradient"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher"
+            android:icon="@drawable/ic_soniq_icon_gradient"
+            android:roundIcon="@drawable/ic_soniq_icon_gradient"
             android:label="@string/app_name"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -146,7 +154,8 @@
             android:name=".IconBrutalist"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher"
+            android:icon="@drawable/ic_soniq_icon_brutalist"
+            android:roundIcon="@drawable/ic_soniq_icon_brutalist"
             android:label="@string/app_name"
             android:targetActivity=".MainActivity">
             <intent-filter>

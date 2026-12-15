@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -36,7 +37,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -46,9 +46,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -69,7 +68,9 @@ import com.example.ui.theme.ThemePaletteOption
 import com.example.ui.theme.neoBrutal
 
 /**
- * Draws crisp solid offset Neo-Brutalist shadow + solid surface + crisp black outline.
+ * Single-pass GPU-cached Neo-Brutalist surface: draws solid offset shadow, solid card fill,
+ * and crisp outline in ONE drawWithCache pass with ZERO GPU stencil/clip layers and ZERO
+ * per-frame RoundedCornerShape / Path allocations.
  */
 fun Modifier.neoBrutalSurface(
     backgroundColor: Color,
@@ -79,21 +80,47 @@ fun Modifier.neoBrutalSurface(
     borderWidth: Dp = 2.dp,
     shadowOffsetX: Dp = 2.5.dp,
     shadowOffsetY: Dp = 3.5.dp
-): Modifier = this
-    .drawBehind {
-        val ox = shadowOffsetX.toPx()
-        val oy = shadowOffsetY.toPx()
-        val cr = cornerRadius.toPx()
+): Modifier = this.drawWithCache {
+    val ox = shadowOffsetX.toPx()
+    val oy = shadowOffsetY.toPx()
+    val cr = cornerRadius.toPx()
+    val bw = borderWidth.toPx()
+    val halfBw = bw * 0.5f
+    val corner = CornerRadius(cr, cr)
+    val shadowTopLeft = Offset(ox, oy)
+    val borderTopLeft = Offset(halfBw, halfBw)
+    val borderSize = Size(
+        width = (size.width - bw).coerceAtLeast(0f),
+        height = (size.height - bw).coerceAtLeast(0f)
+    )
+    val borderCorner = CornerRadius((cr - halfBw).coerceAtLeast(0f), (cr - halfBw).coerceAtLeast(0f))
+    val borderStroke = Stroke(width = bw)
+
+    onDrawBehind {
+        if (ox != 0f || oy != 0f) {
+            drawRoundRect(
+                color = shadowColor,
+                topLeft = shadowTopLeft,
+                size = size,
+                cornerRadius = corner
+            )
+        }
         drawRoundRect(
-            color = shadowColor,
-            topLeft = Offset(ox, oy),
+            color = backgroundColor,
             size = size,
-            cornerRadius = CornerRadius(cr, cr)
+            cornerRadius = corner
         )
+        if (bw > 0f) {
+            drawRoundRect(
+                color = borderColor,
+                topLeft = borderTopLeft,
+                size = borderSize,
+                cornerRadius = borderCorner,
+                style = borderStroke
+            )
+        }
     }
-    .clip(RoundedCornerShape(cornerRadius))
-    .background(backgroundColor)
-    .border(borderWidth, borderColor, RoundedCornerShape(cornerRadius))
+}
 
 @Composable
 fun NeoBrutalCard(
@@ -101,14 +128,24 @@ fun NeoBrutalCard(
     backgroundColor: Color = MaterialTheme.neoBrutal.card,
     borderColor: Color = MaterialTheme.neoBrutal.border,
     shadowColor: Color = MaterialTheme.neoBrutal.shadow,
-    cornerRadius: Dp = 5.dp,
-    borderWidth: Dp = 2.dp,
-    shadowOffsetX: Dp = 2.5.dp,
-    shadowOffsetY: Dp = 3.5.dp,
+    cornerRadius: Dp = MaterialTheme.neoBrutal.cornerRadius,
+    borderWidth: Dp = MaterialTheme.neoBrutal.borderWidth,
+    shadowOffsetX: Dp = MaterialTheme.neoBrutal.shadowOffsetX,
+    shadowOffsetY: Dp = MaterialTheme.neoBrutal.shadowOffsetY,
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
+    val clickableModifier = if (onClick != null) {
+        val interactionSource = remember { MutableInteractionSource() }
+        Modifier.clickable(
+            interactionSource = interactionSource,
+            indication = LocalIndication.current,
+            onClick = onClick
+        )
+    } else {
+        Modifier
+    }
+
     Box(
         modifier = modifier
             .neoBrutalSurface(
@@ -120,15 +157,7 @@ fun NeoBrutalCard(
                 shadowOffsetX = shadowOffsetX,
                 shadowOffsetY = shadowOffsetY
             )
-            .then(
-                if (onClick != null) {
-                    Modifier.clickable(
-                        interactionSource = interactionSource,
-                        indication = ripple(color = borderColor.copy(alpha = 0.14f)),
-                        onClick = onClick
-                    )
-                } else Modifier
-            ),
+            .then(clickableModifier),
         content = content
     )
 }
@@ -329,9 +358,12 @@ fun NeoBrutalSeekBar(
     progress: Float,
     onSeekingChange: (Boolean, Float) -> Unit,
     onSeekFinished: (Float) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    progressBarStyle: com.example.data.model.ProgressBarStyle = com.example.data.model.ProgressBarStyle.NEO_BRUTAL_BLOCK,
+    activeColorOverride: Color? = null
 ) {
     val neo = MaterialTheme.neoBrutal
+    val activeFill = activeColorOverride ?: neo.progressBarColor
     var widthPx by remember { mutableFloatStateOf(1f) }
     var dragProgress by remember { mutableFloatStateOf(progress) }
     var isDragging by remember { mutableStateOf(false) }
@@ -384,55 +416,67 @@ fun NeoBrutalSeekBar(
             val w = size.width
             val h = size.height
             val centerY = h / 2f
-            val trackHeight = 10.dp.toPx()
-            val trackTop = centerY - trackHeight / 2f
-            val corner = CornerRadius(2.dp.toPx(), 2.dp.toPx())
 
-            val thumbWidth = 9.dp.toPx()
-            val thumbHeight = 24.dp.toPx()
-            val thumbX = (displayProgress * (w - thumbWidth)).coerceIn(0f, (w - thumbWidth).coerceAtLeast(0f))
+            when (progressBarStyle) {
+                com.example.data.model.ProgressBarStyle.SLIM_PILL -> {
+                    val trackH = 5.dp.toPx()
+                    val top = centerY - trackH / 2f
+                    val cr = CornerRadius(trackH / 2f, trackH / 2f)
+                    drawRoundRect(color = neo.seekTrack, topLeft = Offset(0f, top), size = Size(w, trackH), cornerRadius = cr)
+                    val activeW = (displayProgress * w).coerceIn(0f, w)
+                    if (activeW > 0.5f) {
+                        drawRoundRect(color = activeFill, topLeft = Offset(0f, top), size = Size(activeW, trackH), cornerRadius = cr)
+                    }
+                    drawCircle(color = activeFill, radius = 7.dp.toPx(), center = Offset(activeW.coerceIn(7.dp.toPx(), (w - 7.dp.toPx()).coerceAtLeast(7.dp.toPx())), centerY))
+                }
+                com.example.data.model.ProgressBarStyle.WAVEFORM_BARS -> {
+                    val barCount = 36
+                    val slotW = w / barCount
+                    val barW = (slotW * 0.56f).coerceAtLeast(2.dp.toPx())
+                    val activeIdx = (displayProgress * barCount).toInt()
+                    for (i in 0 until barCount) {
+                        val pattern = 0.28f + 0.65f * kotlin.math.abs(kotlin.math.sin(i * 0.72 + 0.4)).toFloat()
+                        val barH = (h * 0.85f * pattern).coerceAtLeast(5.dp.toPx())
+                        val bx = i * slotW + (slotW - barW) / 2f
+                        val by = centerY - barH / 2f
+                        drawRoundRect(
+                            color = if (i <= activeIdx) activeFill else neo.seekTrack,
+                            topLeft = Offset(bx, by),
+                            size = Size(barW, barH),
+                            cornerRadius = CornerRadius(barW / 2f, barW / 2f)
+                        )
+                    }
+                }
+                com.example.data.model.ProgressBarStyle.ROUNDED_CAPSULE -> {
+                    val trackH = 14.dp.toPx()
+                    val top = centerY - trackH / 2f
+                    val cr = CornerRadius(trackH / 2f, trackH / 2f)
+                    drawRoundRect(color = neo.seekTrack, topLeft = Offset(0f, top), size = Size(w, trackH), cornerRadius = cr)
+                    val activeW = (displayProgress * w).coerceIn(0f, w)
+                    if (activeW > 1f) {
+                        drawRoundRect(color = activeFill, topLeft = Offset(0f, top), size = Size(activeW, trackH), cornerRadius = cr)
+                    }
+                    drawRoundRect(color = neo.border, topLeft = Offset(0f, top), size = Size(w, trackH), cornerRadius = cr, style = Stroke(width = 1.4.dp.toPx()))
+                }
+                com.example.data.model.ProgressBarStyle.NEO_BRUTAL_BLOCK -> {
+                    val trackHeight = 10.dp.toPx()
+                    val trackTop = centerY - trackHeight / 2f
+                    val corner = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+                    val thumbWidth = 9.dp.toPx()
+                    val thumbHeight = 24.dp.toPx()
+                    val thumbX = (displayProgress * (w - thumbWidth)).coerceIn(0f, (w - thumbWidth).coerceAtLeast(0f))
 
-            // Track outline box
-            drawRoundRect(
-                color = neo.seekTrack,
-                topLeft = Offset(0f, trackTop),
-                size = Size(w, trackHeight),
-                cornerRadius = corner
-            )
-            // Active bold buttonBg left segment
-            val activeW = thumbX.coerceAtLeast(0f)
-            if (activeW > 1f) {
-                drawRoundRect(
-                    color = neo.buttonBg,
-                    topLeft = Offset(0f, trackTop),
-                    size = Size(activeW, trackHeight),
-                    cornerRadius = corner
-                )
+                    drawRoundRect(color = neo.seekTrack, topLeft = Offset(0f, trackTop), size = Size(w, trackHeight), cornerRadius = corner)
+                    val activeW = thumbX.coerceAtLeast(0f)
+                    if (activeW > 1f) {
+                        drawRoundRect(color = activeFill, topLeft = Offset(0f, trackTop), size = Size(activeW, trackHeight), cornerRadius = corner)
+                    }
+                    drawRoundRect(color = neo.border, topLeft = Offset(0f, trackTop), size = Size(w, trackHeight), cornerRadius = corner, style = Stroke(width = 1.6.dp.toPx()))
+                    val thumbTop = centerY - thumbHeight / 2f
+                    drawRoundRect(color = activeFill, topLeft = Offset(thumbX, thumbTop), size = Size(thumbWidth, thumbHeight), cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()))
+                    drawRoundRect(color = neo.border, topLeft = Offset(thumbX, thumbTop), size = Size(thumbWidth, thumbHeight), cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()), style = Stroke(width = 1.8.dp.toPx()))
+                }
             }
-            // Crisp black border around full track
-            drawRoundRect(
-                color = neo.border,
-                topLeft = Offset(0f, trackTop),
-                size = Size(w, trackHeight),
-                cornerRadius = corner,
-                style = Stroke(width = 1.6.dp.toPx())
-            )
-
-            // Crisp rectangular block thumb with black outline
-            val thumbTop = centerY - thumbHeight / 2f
-            drawRoundRect(
-                color = neo.buttonBg,
-                topLeft = Offset(thumbX, thumbTop),
-                size = Size(thumbWidth, thumbHeight),
-                cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
-            )
-            drawRoundRect(
-                color = neo.border,
-                topLeft = Offset(thumbX, thumbTop),
-                size = Size(thumbWidth, thumbHeight),
-                cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
-                style = Stroke(width = 1.8.dp.toPx())
-            )
         }
     }
 }

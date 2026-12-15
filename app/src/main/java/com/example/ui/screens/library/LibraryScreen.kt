@@ -79,14 +79,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import com.example.data.model.BitrateFilterTier
 import com.example.data.model.LocalAlbum
 import com.example.data.model.LocalArtist
@@ -134,21 +132,7 @@ fun LibraryScreen(
     modifier: Modifier = Modifier
 ) {
     val neo = MaterialTheme.neoBrutal
-    val allTracks by viewModel.allTracks.collectAsStateWithLifecycle()
-    val filteredAllTracks by viewModel.filteredAllTracks.collectAsStateWithLifecycle()
-    val qualityFilter by viewModel.libraryQualityFilter.collectAsStateWithLifecycle()
-    val latestScanReport by viewModel.latestScanReport.collectAsStateWithLifecycle()
-    val excludedFiles by viewModel.excludedAudioFiles.collectAsStateWithLifecycle()
-    val favorites by viewModel.favoriteTracks.collectAsStateWithLifecycle()
-    val recentlyPlayedTracks by viewModel.recentlyPlayedTracks.collectAsStateWithLifecycle()
-    val downloadedTracks by viewModel.downloadedTracks.collectAsStateWithLifecycle()
-    val albums by viewModel.albums.collectAsStateWithLifecycle()
-    val artists by viewModel.artists.collectAsStateWithLifecycle()
-    val folders by viewModel.folders.collectAsStateWithLifecycle()
-    val genres by viewModel.genres.collectAsStateWithLifecycle()
-    val playlists by viewModel.playlists.collectAsStateWithLifecycle()
     val nowPlaying by viewModel.nowPlayingMeta.collectAsStateWithLifecycle()
-    val duplicatesBadgeCount = latestScanReport?.duplicatesDetected ?: 0
 
     var activeSection by remember { mutableStateOf(LibraryBrowseSection.PLAYLISTS) }
     var drilledAlbum by remember { mutableStateOf<LocalAlbum?>(null) }
@@ -183,13 +167,6 @@ fun LibraryScreen(
             viewModel.scanCustomFolder(uri)
         }
     }
-
-    val userPlaylists = remember(playlists) { playlists.filter { !it.isSmart } }
-    val displayPlaylists = remember(playlists, userPlaylists) {
-        if (userPlaylists.isNotEmpty()) userPlaylists else playlists
-    }
-    val downloadedCount = if (downloadedTracks.isNotEmpty()) downloadedTracks.size else 0
-    val totalPlaylistCount = displayPlaylists.size + 1
 
     val headerLabel = when {
         drilledAlbum != null -> drilledAlbum?.title ?: "Album"
@@ -359,9 +336,10 @@ fun LibraryScreen(
             }
         }
 
-        // ── Main Content ───────────────────────────────────────────────────────
+        // ── Main Content (each branch subscribes ONLY to the flows it displays) ──
         when {
             drilledAlbum != null -> {
+                val allTracks by viewModel.allTracks.collectAsStateWithLifecycle()
                 val album = drilledAlbum!!
                 val albumTracks = remember(allTracks, album.title) {
                     allTracks.filter { it.album == album.title }
@@ -379,6 +357,7 @@ fun LibraryScreen(
             }
 
             drilledArtist != null -> {
+                val allTracks by viewModel.allTracks.collectAsStateWithLifecycle()
                 val artist = drilledArtist!!
                 val artistTracks = remember(allTracks, artist.name) {
                     allTracks.filter { it.artist == artist.name }
@@ -396,6 +375,7 @@ fun LibraryScreen(
             }
 
             drilledFolder != null -> {
+                val allTracks by viewModel.allTracks.collectAsStateWithLifecycle()
                 val folder = drilledFolder!!
                 val folderTracks = remember(allTracks, folder.path) {
                     allTracks.filter { it.folderPath == folder.path }
@@ -413,6 +393,25 @@ fun LibraryScreen(
             }
 
             activeSection == LibraryBrowseSection.PLAYLISTS -> {
+                val allTracks by viewModel.allTracks.collectAsStateWithLifecycle()
+                val latestScanReport by viewModel.latestScanReport.collectAsStateWithLifecycle()
+                val excludedFiles by viewModel.excludedAudioFiles.collectAsStateWithLifecycle()
+                val favorites by viewModel.favoriteTracks.collectAsStateWithLifecycle()
+                val recentlyPlayedTracks by viewModel.recentlyPlayedTracks.collectAsStateWithLifecycle()
+                val downloadedTracks by viewModel.downloadedTracks.collectAsStateWithLifecycle()
+                val albums by viewModel.albums.collectAsStateWithLifecycle()
+                val artists by viewModel.artists.collectAsStateWithLifecycle()
+                val folders by viewModel.folders.collectAsStateWithLifecycle()
+                val genres by viewModel.genres.collectAsStateWithLifecycle()
+                val playlists by viewModel.playlists.collectAsStateWithLifecycle()
+                val duplicatesBadgeCount = latestScanReport?.duplicatesDetected ?: 0
+                val userPlaylists = remember(playlists) { playlists.filter { !it.isSmart } }
+                val displayPlaylists = remember(playlists, userPlaylists) {
+                    if (userPlaylists.isNotEmpty()) userPlaylists else playlists
+                }
+                val downloadedCount = downloadedTracks.size
+                val totalPlaylistCount = displayPlaylists.size + 1
+
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 180.dp),
@@ -608,6 +607,8 @@ fun LibraryScreen(
             }
 
             activeSection == LibraryBrowseSection.ALL_SONGS -> {
+                val filteredAllTracks by viewModel.filteredAllTracks.collectAsStateWithLifecycle()
+                val qualityFilter by viewModel.libraryQualityFilter.collectAsStateWithLifecycle()
                 Column(modifier = Modifier.fillMaxSize()) {
                     Row(
                         modifier = Modifier
@@ -744,35 +745,55 @@ fun LibraryScreen(
                 }
             }
 
-            activeSection == LibraryBrowseSection.RECENTLY_PLAYED -> TrackListTab(
-                tracks = recentlyPlayedTracks,
-                viewModel = viewModel,
-                nowPlaying = nowPlaying,
-                onEditArtwork = { editingArtworkTrack = it },
-                onAddToPlaylist = { addToPlaylistTrack = it }
-            )
-            activeSection == LibraryBrowseSection.ALBUMS -> AlbumsGridTab(
-                albums = albums,
-                onSelectAlbum = { drilledAlbum = it }
-            )
-            activeSection == LibraryBrowseSection.ARTISTS -> ArtistsGridTab(
-                artists = artists,
-                onSelectArtist = { drilledArtist = it }
-            )
-            activeSection == LibraryBrowseSection.FOLDERS -> FoldersListTab(
-                folders = folders,
-                viewModel = viewModel,
-                onSelectFolder = { drilledFolder = it }
-            )
-            activeSection == LibraryBrowseSection.GENRES -> GenresListTab(genres = genres, allTracks = allTracks, viewModel = viewModel)
-            activeSection == LibraryBrowseSection.FAVOURITES -> TrackListTab(
-                tracks = favorites,
-                viewModel = viewModel,
-                nowPlaying = nowPlaying,
-                onEditArtwork = { editingArtworkTrack = it },
-                onAddToPlaylist = { addToPlaylistTrack = it }
-            )
+            activeSection == LibraryBrowseSection.RECENTLY_PLAYED -> {
+                val recentlyPlayedTracks by viewModel.recentlyPlayedTracks.collectAsStateWithLifecycle()
+                TrackListTab(
+                    tracks = recentlyPlayedTracks,
+                    viewModel = viewModel,
+                    nowPlaying = nowPlaying,
+                    onEditArtwork = { editingArtworkTrack = it },
+                    onAddToPlaylist = { addToPlaylistTrack = it }
+                )
+            }
+            activeSection == LibraryBrowseSection.ALBUMS -> {
+                val albums by viewModel.albums.collectAsStateWithLifecycle()
+                AlbumsGridTab(
+                    albums = albums,
+                    onSelectAlbum = { drilledAlbum = it }
+                )
+            }
+            activeSection == LibraryBrowseSection.ARTISTS -> {
+                val artists by viewModel.artists.collectAsStateWithLifecycle()
+                ArtistsGridTab(
+                    artists = artists,
+                    onSelectArtist = { drilledArtist = it }
+                )
+            }
+            activeSection == LibraryBrowseSection.FOLDERS -> {
+                val folders by viewModel.folders.collectAsStateWithLifecycle()
+                FoldersListTab(
+                    folders = folders,
+                    viewModel = viewModel,
+                    onSelectFolder = { drilledFolder = it }
+                )
+            }
+            activeSection == LibraryBrowseSection.GENRES -> {
+                val genres by viewModel.genres.collectAsStateWithLifecycle()
+                val allTracks by viewModel.allTracks.collectAsStateWithLifecycle()
+                GenresListTab(genres = genres, allTracks = allTracks, viewModel = viewModel)
+            }
+            activeSection == LibraryBrowseSection.FAVOURITES -> {
+                val favorites by viewModel.favoriteTracks.collectAsStateWithLifecycle()
+                TrackListTab(
+                    tracks = favorites,
+                    viewModel = viewModel,
+                    nowPlaying = nowPlaying,
+                    onEditArtwork = { editingArtworkTrack = it },
+                    onAddToPlaylist = { addToPlaylistTrack = it }
+                )
+            }
             activeSection == LibraryBrowseSection.DOWNLOADED -> {
+                val downloadedTracks by viewModel.downloadedTracks.collectAsStateWithLifecycle()
                 TrackListTab(
                     tracks = downloadedTracks,
                     viewModel = viewModel,
@@ -850,6 +871,7 @@ fun LibraryScreen(
     }
 
     addToPlaylistTrack?.let { track ->
+        val playlists by viewModel.playlists.collectAsStateWithLifecycle()
         AddToPlaylistDialog(
             track = track,
             playlists = playlists,

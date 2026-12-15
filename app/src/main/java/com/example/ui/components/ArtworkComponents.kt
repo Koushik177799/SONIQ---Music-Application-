@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,13 +19,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material3.AlertDialog
@@ -36,6 +34,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,13 +42,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size as ComposeSize
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -58,13 +62,69 @@ import coil.request.ImageRequest
 import coil.size.Precision
 import coil.size.Size
 import com.example.data.model.Track
-import com.example.ui.theme.liquidGlass
+import com.example.ui.theme.neoBrutal
+
+/**
+ * Zero-recomposition, zero-composable-node Painter used as Coil placeholder/error/fallback.
+ * Draws a crisp retro-industrial tile + centered eighth-note icon directly on GPU Canvas
+ * so scrolling thumbnails NEVER trigger a Compose state flip when images finish decoding.
+ */
+@Immutable
+private class SoniqFallbackPainter(
+    private val bgColor: Color,
+    private val iconColor: Color
+) : Painter() {
+    override val intrinsicSize: ComposeSize = ComposeSize.Unspecified
+
+    override fun DrawScope.onDraw() {
+        drawRect(color = bgColor)
+        val unit = size.minDimension
+        if (unit <= 0f) return
+        val cx = size.width * 0.5f
+        val cy = size.height * 0.5f
+        val stemHeight = unit * 0.34f
+        val headRadius = unit * 0.085f
+        val strokeW = (unit * 0.06f).coerceIn(2f, 8f)
+
+        val headCenter = Offset(cx - unit * 0.04f, cy + stemHeight * 0.38f)
+        val stemX = headCenter.x + headRadius * 0.85f
+        val stemTopY = headCenter.y - stemHeight
+
+        drawCircle(color = iconColor, radius = headRadius, center = headCenter)
+        drawLine(
+            color = iconColor,
+            start = Offset(stemX, headCenter.y),
+            end = Offset(stemX, stemTopY),
+            strokeWidth = strokeW,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = iconColor,
+            start = Offset(stemX, stemTopY),
+            end = Offset(stemX + unit * 0.14f, stemTopY + unit * 0.07f),
+            strokeWidth = strokeW * 1.25f,
+            cap = StrokeCap.Round
+        )
+    }
+}
+
+private val LightFallbackPainter = SoniqFallbackPainter(
+    bgColor = Color(0xFFF0F0F4),
+    iconColor = Color(0xB8111111)
+)
+
+private val DarkFallbackPainter = SoniqFallbackPainter(
+    bgColor = Color(0xFF1E1E28),
+    iconColor = Color(0xB8F2F2F7)
+)
 
 /**
  * High-performance Artwork Composable for SONIQ.
  *
- * Uses downsampled AsyncImage (no SubcomposeAsyncImage overhead inside LazyColumn)
- * with explicit pixel target dimensions, RGB_565 decoding, and deterministic cache keys.
+ * - Zero mid-scroll recompositions (uses Coil's native Painter placeholder/error/fallback
+ *   instead of mutating `imageLoaded` MutableState on every thumbnail decode).
+ * - Explicit pixel target dimensions, RGB_565 decoding, and deterministic cache keys.
+ * - Optional single-pass border outline drawn in drawWithContent (avoiding nested Boxes/double clips).
  */
 @Composable
 fun SoniqArtworkImage(
@@ -75,11 +135,13 @@ fun SoniqArtworkImage(
     shape: Shape = RoundedCornerShape(12.dp),
     iconSize: Dp = 22.dp,
     targetSizePx: Int = 160,
+    borderColor: Color = Color.Unspecified,
+    borderWidth: Dp = 0.dp,
+    clipToShape: Boolean = true,
     onClick: (() -> Unit)? = null
 ) {
-    val theme = MaterialTheme.liquidGlass
-    val isDark = theme.isDark
-    val primaryColor = MaterialTheme.colorScheme.primary
+    val isDark = MaterialTheme.neoBrutal.isDark
+    val fallbackPainter = if (isDark) DarkFallbackPainter else LightFallbackPainter
     val effectiveModel = artworkUri ?: model
 
     val hasValidModel = when (effectiveModel) {
@@ -89,54 +151,59 @@ fun SoniqArtworkImage(
         else -> true
     }
 
-    Box(
-        modifier = modifier
-            .clip(shape)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
-        contentAlignment = Alignment.Center
-    ) {
-        if (hasValidModel) {
-            val context = LocalContext.current
-            var imageLoaded by remember(effectiveModel) { mutableStateOf(false) }
-            val safePx = targetSizePx.coerceIn(64, 1024)
-            val request = remember(context, effectiveModel, safePx) {
-                val keyBase = effectiveModel.toString()
-                ImageRequest.Builder(context)
-                    .data(effectiveModel)
-                    .size(Size(safePx, safePx))
-                    .precision(Precision.INEXACT)
-                    .allowRgb565(true)
-                    .crossfade(false)
-                    .memoryCacheKey("${keyBase}_$safePx")
-                    .diskCacheKey(keyBase)
-                    .build()
+    val baseModifier = modifier
+        .then(if (clipToShape) Modifier.clip(shape) else Modifier)
+        .then(
+            if (borderColor != Color.Unspecified && borderWidth > 0.dp) {
+                Modifier.drawWithContent {
+                    drawContent()
+                    val bw = borderWidth.toPx()
+                    val half = bw * 0.5f
+                    drawRect(
+                        color = borderColor,
+                        topLeft = Offset(half, half),
+                        size = ComposeSize((size.width - bw).coerceAtLeast(0f), (size.height - bw).coerceAtLeast(0f)),
+                        style = Stroke(width = bw)
+                    )
+                }
+            } else {
+                Modifier
             }
+        )
+        .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
 
-            if (!imageLoaded) {
-                SoniqArtworkPlaceholder(
-                    shape = shape,
-                    iconSize = iconSize,
-                    isDark = isDark,
-                    primaryColor = primaryColor
-                )
-            }
-
-            AsyncImage(
-                model = request,
-                contentDescription = contentDescription,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-                onSuccess = { imageLoaded = true },
-                onError = { imageLoaded = false }
-            )
-        } else {
-            SoniqArtworkPlaceholder(
-                shape = shape,
-                iconSize = iconSize,
-                isDark = isDark,
-                primaryColor = primaryColor
-            )
+    if (hasValidModel) {
+        val context = LocalContext.current
+        val safePx = targetSizePx.coerceIn(64, 1024)
+        val request = remember(context, effectiveModel, safePx) {
+            val keyBase = effectiveModel.toString()
+            ImageRequest.Builder(context)
+                .data(effectiveModel)
+                .size(Size(safePx, safePx))
+                .precision(Precision.INEXACT)
+                .allowRgb565(true)
+                .crossfade(false)
+                .memoryCacheKey("${keyBase}_$safePx")
+                .diskCacheKey(keyBase)
+                .build()
         }
+
+        AsyncImage(
+            model = request,
+            contentDescription = contentDescription,
+            modifier = baseModifier,
+            placeholder = fallbackPainter,
+            error = fallbackPainter,
+            fallback = fallbackPainter,
+            contentScale = ContentScale.Crop
+        )
+    } else {
+        Image(
+            painter = fallbackPainter,
+            contentDescription = contentDescription ?: "SONIQ Audio",
+            modifier = baseModifier,
+            contentScale = ContentScale.Crop
+        )
     }
 }
 

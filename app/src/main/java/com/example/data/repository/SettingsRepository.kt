@@ -3,21 +3,46 @@ package com.example.data.repository
 import android.content.Context
 import android.content.SharedPreferences
 import com.example.data.model.AnimationPerformanceMode
+import com.example.data.model.AppIconStyleOption
+import com.example.data.model.AppThemePreset
 import com.example.data.model.ArtworkStyle
 import com.example.data.model.CustomAppIcon
+import com.example.data.model.CustomThemeStudioData
+import com.example.data.model.CustomizationProfile
+import com.example.data.model.DisplayCustomizationSettings
 import com.example.data.model.EqualizerBandsMode
+import com.example.data.model.FullPlayerLayoutStyle
+import com.example.data.model.GranularAnimationSettings
+import com.example.data.model.HomeCustomizationSettings
+import com.example.data.model.HomeLayoutMode
+import com.example.data.model.HomeSectionId
 import com.example.data.model.HomeSortOption
+import com.example.data.model.IconCustomizationSettings
+import com.example.data.model.InterfaceScaleMode
 import com.example.data.model.ListeningStatistics
 import com.example.data.model.LyricsAlignment
+import com.example.data.model.LyricsAnimationStyle
+import com.example.data.model.LyricsBackgroundStyle
 import com.example.data.model.LyricsCustomizationSettings
+import com.example.data.model.LyricsFontFamily
 import com.example.data.model.LyricsFontWeight
 import com.example.data.model.LyricsHighlightColor
+import com.example.data.model.NavIconPack
 import com.example.data.model.NavTabId
 import com.example.data.model.NavigationBarStyle
+import com.example.data.model.NavigationCustomizationSettings
+import com.example.data.model.NavigationLayoutMode
+import com.example.data.model.PlaybackControlArrangement
+import com.example.data.model.PlayerBackgroundStyle
+import com.example.data.model.PlayerButtonShape
+import com.example.data.model.PlayerCustomizationSettings
+import com.example.data.model.PlayerIconPack
 import com.example.data.model.PlayerLayout
 import com.example.data.model.PlayerSettings
+import com.example.data.model.ProgressBarStyle
 import com.example.data.model.RefreshRateOption
 import com.example.data.model.SmartScannerSettings
+import com.example.data.model.SongCardStyle
 import com.example.data.model.UiInterfaceStyle
 import com.example.data.model.VisualizerType
 import com.example.ui.theme.AccentColorTheme
@@ -30,9 +55,8 @@ import org.json.JSONObject
 /**
  * Robust, permanent local settings persistence for SONIQ.
  *
- * Ensures all preferences (Theme Palettes, Nav Tab order/visibility, Dark/Light mode,
- * App Icons, Audio Engine settings, Lyrics configuration, Smart Music Scanner rules,
- * and Listening stats) are preserved across app restarts, reboots, and updates.
+ * Persists all core settings plus Theme Studio custom themes, Home/Player/Lyrics/Navigation/Icon/
+ * Animation/Display customizations, and multi-profile JSON snapshots across app restarts & updates.
  */
 class SettingsRepository(context: Context) {
 
@@ -43,54 +67,111 @@ class SettingsRepository(context: Context) {
         private const val KEY_STATS_JSON = "listening_stats_json"
     }
 
+    private inline fun <reified T : Enum<T>> parseEnum(raw: String?, fallback: T): T {
+        if (raw.isNullOrBlank()) return fallback
+        return try {
+            enumValueOf<T>(raw)
+        } catch (_: Exception) {
+            fallback
+        }
+    }
+
     fun loadSettings(): PlayerSettings {
         val jsonStr = prefs.getString(KEY_SETTINGS_JSON, null) ?: return PlayerSettings()
+        return parseSettingsJson(jsonStr) ?: PlayerSettings()
+    }
+
+    fun saveSettings(settings: PlayerSettings) {
+        try {
+            val json = serializeSettingsToJsonObject(settings)
+            prefs.edit().putString(KEY_SETTINGS_JSON, json.toString()).apply()
+        } catch (_: Exception) {}
+    }
+
+    /**
+     * Serializes the full customization state into portable, indented JSON for profiles & export.
+     */
+    fun exportCustomizationJson(settings: PlayerSettings): String {
+        val json = serializeSettingsToJsonObject(settings, includeProfiles = false)
+        json.put("soniqCustomizationSchemaVersion", 2)
+        return json.toString(2)
+    }
+
+    /**
+     * Imports a portable JSON snapshot onto [current], preserving saved profiles, scanner rules,
+     * and custom song order unless explicitly included.
+     */
+    fun importCustomizationJson(current: PlayerSettings, rawJson: String): PlayerSettings? {
+        val parsed = parseSettingsJson(rawJson) ?: return null
+        return parsed.copy(
+            savedProfiles = current.savedProfiles,
+            activeProfileId = current.activeProfileId,
+            smartScannerSettings = current.smartScannerSettings,
+            customSongOrderIds = current.customSongOrderIds,
+            songLyricsOffsets = current.songLyricsOffsets
+        )
+    }
+
+    private fun parseStudioTheme(obj: JSONObject?): CustomThemeStudioData {
+        if (obj == null) return CustomThemeStudioData()
+        val d = CustomThemeStudioData()
+        return CustomThemeStudioData(
+            id = obj.optString("id", d.id),
+            name = obj.optString("name", d.name),
+            primaryHex = obj.optString("primaryHex", d.primaryHex),
+            secondaryHex = obj.optString("secondaryHex", d.secondaryHex),
+            accentHex = obj.optString("accentHex", d.accentHex),
+            backgroundHex = obj.optString("backgroundHex", d.backgroundHex),
+            cardHex = obj.optString("cardHex", d.cardHex),
+            buttonHex = obj.optString("buttonHex", d.buttonHex),
+            iconHex = obj.optString("iconHex", d.iconHex),
+            textHex = obj.optString("textHex", d.textHex),
+            borderHex = obj.optString("borderHex", d.borderHex),
+            shadowHex = obj.optString("shadowHex", d.shadowHex),
+            sliderHex = obj.optString("sliderHex", d.sliderHex),
+            progressBarHex = obj.optString("progressBarHex", d.progressBarHex),
+            selectedTabHex = obj.optString("selectedTabHex", d.selectedTabHex),
+            cornerRadiusDp = obj.optDouble("cornerRadiusDp", d.cornerRadiusDp.toDouble()).toFloat().coerceIn(0f, 24f),
+            borderWidthDp = obj.optDouble("borderWidthDp", d.borderWidthDp.toDouble()).toFloat().coerceIn(0f, 3.5f),
+            shadowOffsetDp = obj.optDouble("shadowOffsetDp", d.shadowOffsetDp.toDouble()).toFloat().coerceIn(0f, 5f)
+        )
+    }
+
+    private fun serializeStudioTheme(t: CustomThemeStudioData): JSONObject = JSONObject().apply {
+        put("id", t.id)
+        put("name", t.name)
+        put("primaryHex", t.primaryHex)
+        put("secondaryHex", t.secondaryHex)
+        put("accentHex", t.accentHex)
+        put("backgroundHex", t.backgroundHex)
+        put("cardHex", t.cardHex)
+        put("buttonHex", t.buttonHex)
+        put("iconHex", t.iconHex)
+        put("textHex", t.textHex)
+        put("borderHex", t.borderHex)
+        put("shadowHex", t.shadowHex)
+        put("sliderHex", t.sliderHex)
+        put("progressBarHex", t.progressBarHex)
+        put("selectedTabHex", t.selectedTabHex)
+        put("cornerRadiusDp", t.cornerRadiusDp.toDouble())
+        put("borderWidthDp", t.borderWidthDp.toDouble())
+        put("shadowOffsetDp", t.shadowOffsetDp.toDouble())
+    }
+
+    private fun parseSettingsJson(jsonStr: String): PlayerSettings? {
         return try {
             val json = JSONObject(jsonStr)
-
-            val uiInterfaceStyle = try {
-                UiInterfaceStyle.valueOf(json.optString("uiInterfaceStyle", UiInterfaceStyle.IOS_26.name))
-            } catch (_: Exception) { UiInterfaceStyle.IOS_26 }
-
-            val themePalette = try {
-                ThemePaletteOption.valueOf(json.optString("themePalette", ThemePaletteOption.KOMI_INDUSTRIAL.name))
-            } catch (_: Exception) { ThemePaletteOption.KOMI_INDUSTRIAL }
-
-            val bgTheme = try {
-                BackgroundThemeMode.valueOf(json.optString("bgTheme", BackgroundThemeMode.LIGHT.name))
-            } catch (_: Exception) { BackgroundThemeMode.LIGHT }
-
-            val accentTheme = try {
-                AccentColorTheme.valueOf(json.optString("accentTheme", AccentColorTheme.KOMI_RED.name))
-            } catch (_: Exception) { AccentColorTheme.KOMI_RED }
-
-            val typographyOption = try {
-                AppTypographyOption.valueOf(json.optString("typographyOption", AppTypographyOption.INDUSTRIAL_CONDENSED.name))
-            } catch (_: Exception) { AppTypographyOption.INDUSTRIAL_CONDENSED }
-
-            val appIcon = try {
-                CustomAppIcon.valueOf(json.optString("appIcon", CustomAppIcon.ORIGINAL_SONIQ.name))
-            } catch (_: Exception) { CustomAppIcon.ORIGINAL_SONIQ }
-
-            val eqBandsMode = try {
-                EqualizerBandsMode.valueOf(json.optString("eqBandsMode", EqualizerBandsMode.BANDS_10.name))
-            } catch (_: Exception) { EqualizerBandsMode.BANDS_10 }
-
-            val artworkStyle = try {
-                ArtworkStyle.valueOf(json.optString("artworkStyle", ArtworkStyle.FLOATING_GLASS.name))
-            } catch (_: Exception) { ArtworkStyle.FLOATING_GLASS }
-
-            val playerLayout = try {
-                PlayerLayout.valueOf(json.optString("playerLayout", PlayerLayout.CLASSIC_PLAYER.name))
-            } catch (_: Exception) { PlayerLayout.CLASSIC_PLAYER }
-
-            val navBarStyle = try {
-                NavigationBarStyle.valueOf(json.optString("navBarStyle", NavigationBarStyle.FLOATING_PILL.name))
-            } catch (_: Exception) { NavigationBarStyle.FLOATING_PILL }
-
-            val visualizerType = try {
-                VisualizerType.valueOf(json.optString("visualizerType", VisualizerType.SPECTRUM_BARS.name))
-            } catch (_: Exception) { VisualizerType.SPECTRUM_BARS }
+            val uiInterfaceStyle = parseEnum(json.optString("uiInterfaceStyle"), UiInterfaceStyle.IOS_26)
+            val themePalette = parseEnum(json.optString("themePalette"), ThemePaletteOption.KOMI_INDUSTRIAL)
+            val bgTheme = parseEnum(json.optString("bgTheme"), BackgroundThemeMode.LIGHT)
+            val accentTheme = parseEnum(json.optString("accentTheme"), AccentColorTheme.KOMI_RED)
+            val typographyOption = parseEnum(json.optString("typographyOption"), AppTypographyOption.INDUSTRIAL_CONDENSED)
+            val appIcon = parseEnum(json.optString("appIcon"), CustomAppIcon.ORIGINAL_SONIQ)
+            val eqBandsMode = parseEnum(json.optString("eqBandsMode"), EqualizerBandsMode.BANDS_10)
+            val artworkStyle = parseEnum(json.optString("artworkStyle"), ArtworkStyle.FLOATING_GLASS)
+            val playerLayout = parseEnum(json.optString("playerLayout"), PlayerLayout.CLASSIC_PLAYER)
+            val navBarStyle = parseEnum(json.optString("navBarStyle"), NavigationBarStyle.FLOATING_PILL)
+            val visualizerType = parseEnum(json.optString("visualizerType"), VisualizerType.SPECTRUM_BARS)
 
             // Navigation tab customization
             val validTabs = NavTabId.entries.map { it.name }.toSet()
@@ -100,7 +181,7 @@ class SettingsRepository(context: Context) {
                     .filter { it in validTabs }
                     .distinct()
             } else emptyList()
-            val finalNavOrder = (parsedOrder + validTabs.filterNot { it in parsedOrder })
+            val finalNavOrder = parsedOrder + validTabs.filterNot { it in parsedOrder }
 
             val hiddenTabsArr = json.optJSONArray("hiddenNavTabs")
             val parsedHidden = if (hiddenTabsArr != null) {
@@ -112,25 +193,25 @@ class SettingsRepository(context: Context) {
             // Lyrics Settings
             val lyricsJson = json.optJSONObject("lyricsSettings")
             val lyricsSettings = if (lyricsJson != null) {
-                val align = try {
-                    LyricsAlignment.valueOf(lyricsJson.optString("alignment", LyricsAlignment.CENTER.name))
-                } catch (_: Exception) { LyricsAlignment.CENTER }
-
-                val weight = try {
-                    LyricsFontWeight.valueOf(lyricsJson.optString("fontWeight", LyricsFontWeight.BOLD.name))
-                } catch (_: Exception) { LyricsFontWeight.BOLD }
-
-                val highlight = try {
-                    LyricsHighlightColor.valueOf(lyricsJson.optString("highlightColor", LyricsHighlightColor.HOT_PINK.name))
-                } catch (_: Exception) { LyricsHighlightColor.HOT_PINK }
-
                 LyricsCustomizationSettings(
-                    fontSizeSp = lyricsJson.optDouble("fontSizeSp", 24.0).toFloat(),
-                    alignment = align,
-                    fontWeight = weight,
-                    glowIntensity = lyricsJson.optDouble("glowIntensity", 0.85).toFloat(),
-                    inactiveBlurDp = lyricsJson.optDouble("inactiveBlurDp", 0.0).toFloat(),
-                    highlightColor = highlight,
+                    fontFamily = parseEnum(lyricsJson.optString("fontFamily"), LyricsFontFamily.ROBOTO_CONDENSED),
+                    fontSizeSp = lyricsJson.optDouble("fontSizeSp", 24.0).toFloat().coerceIn(14f, 40f),
+                    lineSpacingFactor = lyricsJson.optDouble("lineSpacingFactor", 1.35).toFloat().coerceIn(1.0f, 2.2f),
+                    letterSpacingSp = lyricsJson.optDouble("letterSpacingSp", 0.2).toFloat(),
+                    alignment = parseEnum(lyricsJson.optString("alignment"), LyricsAlignment.CENTER),
+                    fontWeight = parseEnum(lyricsJson.optString("fontWeight"), LyricsFontWeight.BOLD),
+                    textOpacity = lyricsJson.optDouble("textOpacity", 0.95).toFloat().coerceIn(0.3f, 1.0f),
+                    highlightColor = parseEnum(lyricsJson.optString("highlightColor"), LyricsHighlightColor.HOT_PINK),
+                    customActiveColorHex = lyricsJson.optString("customActiveColorHex", ""),
+                    customUnfocusedColorHex = lyricsJson.optString("customUnfocusedColorHex", ""),
+                    currentLyricGlowEnabled = lyricsJson.optBoolean("currentLyricGlowEnabled", true),
+                    glowIntensity = lyricsJson.optDouble("glowIntensity", 0.85).toFloat().coerceIn(0f, 1f),
+                    inactiveBlurDp = lyricsJson.optDouble("inactiveBlurDp", 0.0).toFloat().coerceIn(0f, 12f),
+                    backgroundStyle = parseEnum(lyricsJson.optString("backgroundStyle"), LyricsBackgroundStyle.THEME_SOLID),
+                    animationStyle = parseEnum(lyricsJson.optString("animationStyle"), LyricsAnimationStyle.SMOOTH_SPRING),
+                    autoScrollEnabled = lyricsJson.optBoolean("autoScrollEnabled", true),
+                    defaultOffsetMs = lyricsJson.optLong("defaultOffsetMs", 0L).coerceIn(-5000L, 5000L),
+                    fullScreenMode = lyricsJson.optBoolean("fullScreenMode", false),
                     isWordByWordKaraokeEnabled = lyricsJson.optBoolean("isWordByWordKaraokeEnabled", false),
                     showTranslation = lyricsJson.optBoolean("showTranslation", false),
                     autoDisplayLyrics = lyricsJson.optBoolean("autoDisplayLyrics", false)
@@ -184,9 +265,7 @@ class SettingsRepository(context: Context) {
                 SmartScannerSettings()
             }
 
-            val homeSortOption = try {
-                HomeSortOption.valueOf(json.optString("homeSortOption", HomeSortOption.RECENTLY_ADDED.name))
-            } catch (_: Exception) { HomeSortOption.RECENTLY_ADDED }
+            val homeSortOption = parseEnum(json.optString("homeSortOption"), HomeSortOption.RECENTLY_ADDED)
 
             val customOrderArr = json.optJSONArray("customSongOrderIds")
             val customSongOrderIds = if (customOrderArr != null) {
@@ -195,21 +274,147 @@ class SettingsRepository(context: Context) {
                     .distinct()
             } else emptyList()
 
-            val preferredRefreshRate = try {
-                RefreshRateOption.valueOf(json.optString("preferredRefreshRate", RefreshRateOption.AUTO.name))
-            } catch (_: Exception) { RefreshRateOption.AUTO }
+            val preferredRefreshRate = parseEnum(json.optString("preferredRefreshRate"), RefreshRateOption.AUTO)
 
             val isAnimationsEnabledFlag = json.optBoolean("isAnimationsEnabled", true)
-            val animationPerformanceMode = try {
+            val animationPerformanceMode = run {
                 val raw = json.optString("animationPerformanceMode", "")
                 if (raw.isNotBlank()) {
-                    AnimationPerformanceMode.valueOf(raw)
+                    parseEnum(raw, AnimationPerformanceMode.FULL)
                 } else {
                     if (isAnimationsEnabledFlag) AnimationPerformanceMode.FULL else AnimationPerformanceMode.DISABLED_NON_ESSENTIAL
                 }
-            } catch (_: Exception) {
-                if (isAnimationsEnabledFlag) AnimationPerformanceMode.FULL else AnimationPerformanceMode.DISABLED_NON_ESSENTIAL
             }
+
+            // Deep Customization Engine fields
+            val appThemePreset = parseEnum(json.optString("appThemePreset"), AppThemePreset.KOMI_INDUSTRIAL)
+            val activeCustomTheme = parseStudioTheme(json.optJSONObject("activeCustomTheme"))
+            val savedThemesArr = json.optJSONArray("savedCustomThemes")
+            val savedCustomThemes = if (savedThemesArr != null) {
+                List(savedThemesArr.length()) { idx -> parseStudioTheme(savedThemesArr.optJSONObject(idx)) }
+            } else emptyList()
+
+            val homeJson = json.optJSONObject("homeCustomization")
+            val homeCustomization = if (homeJson != null) {
+                val orderArr = homeJson.optJSONArray("sectionOrder")
+                val parsedSecOrder = if (orderArr != null) {
+                    List(orderArr.length()) { idx ->
+                        try { HomeSectionId.valueOf(orderArr.optString(idx)) } catch (_: Exception) { null }
+                    }.filterNotNull().distinct()
+                } else emptyList()
+                val fullOrder = parsedSecOrder + HomeSectionId.entries.filterNot { it in parsedSecOrder }
+                HomeCustomizationSettings(
+                    sectionOrder = fullOrder,
+                    showRecentlyPlayed = homeJson.optBoolean("showRecentlyPlayed", false),
+                    showRecentlyAdded = homeJson.optBoolean("showRecentlyAdded", false),
+                    showFavouriteSongs = homeJson.optBoolean("showFavouriteSongs", false),
+                    showAlbums = homeJson.optBoolean("showAlbums", false),
+                    showArtists = homeJson.optBoolean("showArtists", false),
+                    showPlaylists = homeJson.optBoolean("showPlaylists", false),
+                    showRecommendedLocal = homeJson.optBoolean("showRecommendedLocal", false),
+                    showAllSongs = homeJson.optBoolean("showAllSongs", true),
+                    layoutMode = parseEnum(homeJson.optString("layoutMode"), HomeLayoutMode.LIST),
+                    gridColumns = homeJson.optInt("gridColumns", 2).coerceIn(2, 4),
+                    songCardStyle = parseEnum(homeJson.optString("songCardStyle"), SongCardStyle.NEO_BRUTAL),
+                    artworkSizeDp = homeJson.optInt("artworkSizeDp", 46).coerceIn(36, 72),
+                    sectionSpacingDp = homeJson.optInt("sectionSpacingDp", 10).coerceIn(4, 24)
+                )
+            } else HomeCustomizationSettings()
+
+            val playerCustJson = json.optJSONObject("playerCustomization")
+            val playerCustomization = if (playerCustJson != null) {
+                PlayerCustomizationSettings(
+                    layoutStyle = parseEnum(playerCustJson.optString("layoutStyle"), FullPlayerLayoutStyle.KOMI_CLASSIC),
+                    artworkSizeFraction = playerCustJson.optDouble("artworkSizeFraction", 0.68).toFloat().coerceIn(0.45f, 0.92f),
+                    artworkCornerRadiusDp = playerCustJson.optInt("artworkCornerRadiusDp", 5).coerceIn(0, 36),
+                    backgroundStyle = parseEnum(playerCustJson.optString("backgroundStyle"), PlayerBackgroundStyle.SOLID_THEME),
+                    buttonShape = parseEnum(playerCustJson.optString("buttonShape"), PlayerButtonShape.RECTANGULAR),
+                    buttonColorHex = playerCustJson.optString("buttonColorHex", ""),
+                    progressBarStyle = parseEnum(playerCustJson.optString("progressBarStyle"), ProgressBarStyle.NEO_BRUTAL_BLOCK),
+                    controlArrangement = parseEnum(playerCustJson.optString("controlArrangement"), PlaybackControlArrangement.CLASSIC_5_BTN),
+                    titleFontSizeSp = playerCustJson.optDouble("titleFontSizeSp", 18.0).toFloat().coerceIn(14f, 28f),
+                    titleBold = playerCustJson.optBoolean("titleBold", true),
+                    artistFontSizeSp = playerCustJson.optDouble("artistFontSizeSp", 15.0).toFloat().coerceIn(11f, 20f),
+                    miniPlayerHeightDp = playerCustJson.optInt("miniPlayerHeightDp", 58).coerceIn(50, 80),
+                    miniPlayerArtworkSizeDp = playerCustJson.optInt("miniPlayerArtworkSizeDp", 40).coerceIn(32, 56),
+                    playerAnimationsEnabled = playerCustJson.optBoolean("playerAnimationsEnabled", true)
+                )
+            } else PlayerCustomizationSettings()
+
+            val navCustJson = json.optJSONObject("navCustomization")
+            val navCustomization = if (navCustJson != null) {
+                val labelsObj = navCustJson.optJSONObject("customLabels")
+                val labelsMap = mutableMapOf<String, String>()
+                if (labelsObj != null) {
+                    val keys = labelsObj.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        val v = labelsObj.optString(k, "")
+                        if (v.isNotBlank()) labelsMap[k] = v
+                    }
+                }
+                NavigationCustomizationSettings(
+                    layoutMode = parseEnum(navCustJson.optString("layoutMode"), NavigationLayoutMode.BOTTOM_FLOATING),
+                    iconPack = parseEnum(navCustJson.optString("iconPack"), NavIconPack.DEFAULT_FILLED),
+                    customLabels = labelsMap,
+                    selectedIconColorHex = navCustJson.optString("selectedIconColorHex", ""),
+                    unselectedIconColorHex = navCustJson.optString("unselectedIconColorHex", ""),
+                    navBarBgHex = navCustJson.optString("navBarBgHex", ""),
+                    selectedTabBgHex = navCustJson.optString("selectedTabBgHex", ""),
+                    showLabels = navCustJson.optBoolean("showLabels", true)
+                )
+            } else NavigationCustomizationSettings()
+
+            val iconCustJson = json.optJSONObject("iconCustomization")
+            val iconCustomization = if (iconCustJson != null) {
+                IconCustomizationSettings(
+                    iconStyle = parseEnum(iconCustJson.optString("iconStyle"), AppIconStyleOption.FILLED),
+                    playerIconPack = parseEnum(iconCustJson.optString("playerIconPack"), PlayerIconPack.CLASSIC),
+                    iconSizeScale = iconCustJson.optDouble("iconSizeScale", 1.0).toFloat().coerceIn(0.85f, 1.25f),
+                    accentHexOverride = iconCustJson.optString("accentHexOverride", "")
+                )
+            } else IconCustomizationSettings()
+
+            val granAnimJson = json.optJSONObject("granularAnimations")
+            val granularAnimations = if (granAnimJson != null) {
+                GranularAnimationSettings(
+                    smoothTransitions = granAnimJson.optBoolean("smoothTransitions", true),
+                    albumArtworkAnimations = granAnimJson.optBoolean("albumArtworkAnimations", true),
+                    playerTransitions = granAnimJson.optBoolean("playerTransitions", true),
+                    lyricsAnimations = granAnimJson.optBoolean("lyricsAnimations", true),
+                    buttonAnimations = granAnimJson.optBoolean("buttonAnimations", true),
+                    screenOpeningAnimations = granAnimJson.optBoolean("screenOpeningAnimations", true),
+                    miniPlayerExpansionAnimations = granAnimJson.optBoolean("miniPlayerExpansionAnimations", true)
+                )
+            } else GranularAnimationSettings()
+
+            val dispCustJson = json.optJSONObject("displayCustomization")
+            val displayCustomization = if (dispCustJson != null) {
+                DisplayCustomizationSettings(
+                    fontScale = dispCustJson.optDouble("fontScale", 1.0).toFloat().coerceIn(0.85f, 1.35f),
+                    densityScale = dispCustJson.optDouble("densityScale", 1.0).toFloat().coerceIn(0.90f, 1.15f),
+                    interfaceScaleMode = parseEnum(dispCustJson.optString("interfaceScaleMode"), InterfaceScaleMode.STANDARD),
+                    reducedMotion = dispCustJson.optBoolean("reducedMotion", false),
+                    batteryFriendlyMode = dispCustJson.optBoolean("batteryFriendlyMode", false)
+                )
+            } else DisplayCustomizationSettings()
+
+            val profilesArr = json.optJSONArray("savedProfiles")
+            val savedProfiles = if (profilesArr != null) {
+                List(profilesArr.length()) { idx ->
+                    val po = profilesArr.optJSONObject(idx)
+                    if (po != null) {
+                        CustomizationProfile(
+                            id = po.optString("id", "profile_$idx"),
+                            name = po.optString("name", "Profile ${idx + 1}"),
+                            createdAtMs = po.optLong("createdAtMs", 0L),
+                            snapshotJson = po.optString("snapshotJson", "{}")
+                        )
+                    } else null
+                }.filterNotNull()
+            } else emptyList()
+
+            val activeProfileId = json.optString("activeProfileId", "").ifBlank { null }
 
             PlayerSettings(
                 uiInterfaceStyle = uiInterfaceStyle,
@@ -252,95 +457,221 @@ class SettingsRepository(context: Context) {
                 homeSortAscending = json.optBoolean("homeSortAscending", false),
                 customSongOrderIds = customSongOrderIds,
                 preferredRefreshRate = preferredRefreshRate,
-                animationPerformanceMode = animationPerformanceMode
+                animationPerformanceMode = animationPerformanceMode,
+                appThemePreset = appThemePreset,
+                activeCustomTheme = activeCustomTheme,
+                savedCustomThemes = savedCustomThemes,
+                homeCustomization = homeCustomization,
+                playerCustomization = playerCustomization,
+                navCustomization = navCustomization,
+                iconCustomization = iconCustomization,
+                granularAnimations = granularAnimations,
+                displayCustomization = displayCustomization,
+                activeProfileId = activeProfileId,
+                savedProfiles = savedProfiles,
+                showPlaybackNotifications = json.optBoolean("showPlaybackNotifications", true),
+                showLockScreenControls = json.optBoolean("showLockScreenControls", true),
+                showNotificationArtwork = json.optBoolean("showNotificationArtwork", true)
             )
         } catch (_: Exception) {
-            PlayerSettings()
+            null
         }
     }
 
-    fun saveSettings(settings: PlayerSettings) {
-        try {
-            val json = JSONObject().apply {
-                put("uiInterfaceStyle", settings.uiInterfaceStyle.name)
-                put("themePalette", settings.themePalette.name)
-                put("bgTheme", settings.bgTheme.name)
-                put("accentTheme", settings.accentTheme.name)
-                put("typographyOption", settings.typographyOption.name)
-                put("customAccentHex", settings.customAccentHex)
-                put("customBgHex", settings.customBgHex)
-                put("customButtonHex", settings.customButtonHex)
-                put("customIconHex", settings.customIconHex)
-                put("appIcon", settings.appIcon.name)
-                put("crossfadeSeconds", settings.crossfadeSeconds)
-                put("isGaplessEnabled", settings.isGaplessEnabled)
-                put("isVolumeNormalizationEnabled", settings.isVolumeNormalizationEnabled)
-                put("isReplayGainEnabled", settings.isReplayGainEnabled)
-                put("stereoBalance", settings.stereoBalance.toDouble())
-                put("preampGainDb", settings.preampGainDb.toDouble())
-                put("trebleBoostStrength", settings.trebleBoostStrength)
-                put("bassBoostStrength", settings.bassBoostStrength)
-                put("virtualizerStrength", settings.virtualizerStrength)
-                put("eqBandsMode", settings.eqBandsMode.name)
-                put("artworkStyle", settings.artworkStyle.name)
-                put("playerLayout", settings.playerLayout.name)
-                put("navBarStyle", settings.navBarStyle.name)
-                put("navTabOrder", JSONArray(settings.navTabOrder))
-                put("hiddenNavTabs", JSONArray(settings.hiddenNavTabs.toList()))
-                put("visualizerType", settings.visualizerType.name)
-                put("isDarkMode", settings.isDarkMode)
-                put("glassTransparency", settings.glassTransparency.toDouble())
-                put("blurIntensity", settings.blurIntensity.toDouble())
-                put("animationIntensity", settings.animationIntensity.toDouble())
-                put("isAnimationsEnabled", settings.isAnimationsEnabled)
-                put("isGradientBgEnabled", settings.isGradientBgEnabled)
-                put("isBlurredBackgroundEnabled", settings.isBlurredBackgroundEnabled)
+    private fun serializeSettingsToJsonObject(
+        settings: PlayerSettings,
+        includeProfiles: Boolean = true
+    ): JSONObject = JSONObject().apply {
+        put("uiInterfaceStyle", settings.uiInterfaceStyle.name)
+        put("themePalette", settings.themePalette.name)
+        put("bgTheme", settings.bgTheme.name)
+        put("accentTheme", settings.accentTheme.name)
+        put("typographyOption", settings.typographyOption.name)
+        put("customAccentHex", settings.customAccentHex)
+        put("customBgHex", settings.customBgHex)
+        put("customButtonHex", settings.customButtonHex)
+        put("customIconHex", settings.customIconHex)
+        put("appIcon", settings.appIcon.name)
+        put("crossfadeSeconds", settings.crossfadeSeconds)
+        put("isGaplessEnabled", settings.isGaplessEnabled)
+        put("isVolumeNormalizationEnabled", settings.isVolumeNormalizationEnabled)
+        put("isReplayGainEnabled", settings.isReplayGainEnabled)
+        put("stereoBalance", settings.stereoBalance.toDouble())
+        put("preampGainDb", settings.preampGainDb.toDouble())
+        put("trebleBoostStrength", settings.trebleBoostStrength)
+        put("bassBoostStrength", settings.bassBoostStrength)
+        put("virtualizerStrength", settings.virtualizerStrength)
+        put("eqBandsMode", settings.eqBandsMode.name)
+        put("artworkStyle", settings.artworkStyle.name)
+        put("playerLayout", settings.playerLayout.name)
+        put("navBarStyle", settings.navBarStyle.name)
+        put("navTabOrder", JSONArray(settings.navTabOrder))
+        put("hiddenNavTabs", JSONArray(settings.hiddenNavTabs.toList()))
+        put("visualizerType", settings.visualizerType.name)
+        put("isDarkMode", settings.isDarkMode)
+        put("glassTransparency", settings.glassTransparency.toDouble())
+        put("blurIntensity", settings.blurIntensity.toDouble())
+        put("animationIntensity", settings.animationIntensity.toDouble())
+        put("isAnimationsEnabled", settings.isAnimationsEnabled)
+        put("isGradientBgEnabled", settings.isGradientBgEnabled)
+        put("isBlurredBackgroundEnabled", settings.isBlurredBackgroundEnabled)
 
-                val lyricsJson = JSONObject().apply {
-                    put("fontSizeSp", settings.lyricsSettings.fontSizeSp.toDouble())
-                    put("alignment", settings.lyricsSettings.alignment.name)
-                    put("fontWeight", settings.lyricsSettings.fontWeight.name)
-                    put("glowIntensity", settings.lyricsSettings.glowIntensity.toDouble())
-                    put("inactiveBlurDp", settings.lyricsSettings.inactiveBlurDp.toDouble())
-                    put("highlightColor", settings.lyricsSettings.highlightColor.name)
-                    put("isWordByWordKaraokeEnabled", settings.lyricsSettings.isWordByWordKaraokeEnabled)
-                    put("showTranslation", settings.lyricsSettings.showTranslation)
-                    put("autoDisplayLyrics", settings.lyricsSettings.autoDisplayLyrics)
+        val lyr = settings.lyricsSettings
+        put("lyricsSettings", JSONObject().apply {
+            put("fontFamily", lyr.fontFamily.name)
+            put("fontSizeSp", lyr.fontSizeSp.toDouble())
+            put("lineSpacingFactor", lyr.lineSpacingFactor.toDouble())
+            put("letterSpacingSp", lyr.letterSpacingSp.toDouble())
+            put("alignment", lyr.alignment.name)
+            put("fontWeight", lyr.fontWeight.name)
+            put("textOpacity", lyr.textOpacity.toDouble())
+            put("highlightColor", lyr.highlightColor.name)
+            put("customActiveColorHex", lyr.customActiveColorHex)
+            put("customUnfocusedColorHex", lyr.customUnfocusedColorHex)
+            put("currentLyricGlowEnabled", lyr.currentLyricGlowEnabled)
+            put("glowIntensity", lyr.glowIntensity.toDouble())
+            put("inactiveBlurDp", lyr.inactiveBlurDp.toDouble())
+            put("backgroundStyle", lyr.backgroundStyle.name)
+            put("animationStyle", lyr.animationStyle.name)
+            put("autoScrollEnabled", lyr.autoScrollEnabled)
+            put("defaultOffsetMs", lyr.defaultOffsetMs)
+            put("fullScreenMode", lyr.fullScreenMode)
+            put("isWordByWordKaraokeEnabled", lyr.isWordByWordKaraokeEnabled)
+            put("showTranslation", lyr.showTranslation)
+            put("autoDisplayLyrics", lyr.autoDisplayLyrics)
+        })
+
+        val offsetsJson = JSONObject()
+        settings.songLyricsOffsets.forEach { (k, v) -> offsetsJson.put(k, v) }
+        put("songLyricsOffsets", offsetsJson)
+
+        val scanner = settings.smartScannerSettings
+        put("smartScannerSettings", JSONObject().apply {
+            put("isSmartScannerEnabled", scanner.isSmartScannerEnabled)
+            put("scanMusicOnly", scanner.scanMusicOnly)
+            put("excludeRingtones", scanner.excludeRingtones)
+            put("excludeNotifications", scanner.excludeNotifications)
+            put("excludeAlarms", scanner.excludeAlarms)
+            put("excludeSystemSounds", scanner.excludeSystemSounds)
+            put("excludeVoiceRecordings", scanner.excludeVoiceRecordings)
+            put("excludePodcasts", scanner.excludePodcasts)
+            put("excludeAudiobooks", scanner.excludeAudiobooks)
+            put("excludeShortClips", scanner.excludeShortClips)
+            put("excludeDuplicates", scanner.excludeDuplicates)
+            put("minDurationSeconds", scanner.minDurationSeconds)
+            put("maxDurationSeconds", scanner.maxDurationSeconds)
+            put("includedFolderPaths", JSONArray(scanner.includedFolderPaths))
+            put("excludedFolderPaths", JSONArray(scanner.excludedFolderPaths))
+        })
+
+        put("homeSortOption", settings.homeSortOption.name)
+        put("homeSortAscending", settings.homeSortAscending)
+        put("customSongOrderIds", JSONArray(settings.customSongOrderIds.distinct()))
+        put("preferredRefreshRate", settings.preferredRefreshRate.name)
+        put("animationPerformanceMode", settings.animationPerformanceMode.name)
+
+        // Deep Customization Engine serialization
+        put("appThemePreset", settings.appThemePreset.name)
+        put("activeCustomTheme", serializeStudioTheme(settings.activeCustomTheme))
+        put("savedCustomThemes", JSONArray().apply {
+            settings.savedCustomThemes.forEach { put(serializeStudioTheme(it)) }
+        })
+
+        val h = settings.homeCustomization
+        put("homeCustomization", JSONObject().apply {
+            put("sectionOrder", JSONArray(h.sectionOrder.map { it.name }))
+            put("showRecentlyPlayed", h.showRecentlyPlayed)
+            put("showRecentlyAdded", h.showRecentlyAdded)
+            put("showFavouriteSongs", h.showFavouriteSongs)
+            put("showAlbums", h.showAlbums)
+            put("showArtists", h.showArtists)
+            put("showPlaylists", h.showPlaylists)
+            put("showRecommendedLocal", h.showRecommendedLocal)
+            put("showAllSongs", h.showAllSongs)
+            put("layoutMode", h.layoutMode.name)
+            put("gridColumns", h.gridColumns)
+            put("songCardStyle", h.songCardStyle.name)
+            put("artworkSizeDp", h.artworkSizeDp)
+            put("sectionSpacingDp", h.sectionSpacingDp)
+        })
+
+        val pc = settings.playerCustomization
+        put("playerCustomization", JSONObject().apply {
+            put("layoutStyle", pc.layoutStyle.name)
+            put("artworkSizeFraction", pc.artworkSizeFraction.toDouble())
+            put("artworkCornerRadiusDp", pc.artworkCornerRadiusDp)
+            put("backgroundStyle", pc.backgroundStyle.name)
+            put("buttonShape", pc.buttonShape.name)
+            put("buttonColorHex", pc.buttonColorHex)
+            put("progressBarStyle", pc.progressBarStyle.name)
+            put("controlArrangement", pc.controlArrangement.name)
+            put("titleFontSizeSp", pc.titleFontSizeSp.toDouble())
+            put("titleBold", pc.titleBold)
+            put("artistFontSizeSp", pc.artistFontSizeSp.toDouble())
+            put("miniPlayerHeightDp", pc.miniPlayerHeightDp)
+            put("miniPlayerArtworkSizeDp", pc.miniPlayerArtworkSizeDp)
+            put("playerAnimationsEnabled", pc.playerAnimationsEnabled)
+        })
+
+        val nc = settings.navCustomization
+        put("navCustomization", JSONObject().apply {
+            put("layoutMode", nc.layoutMode.name)
+            put("iconPack", nc.iconPack.name)
+            put("customLabels", JSONObject().apply {
+                nc.customLabels.forEach { (k, v) -> put(k, v) }
+            })
+            put("selectedIconColorHex", nc.selectedIconColorHex)
+            put("unselectedIconColorHex", nc.unselectedIconColorHex)
+            put("navBarBgHex", nc.navBarBgHex)
+            put("selectedTabBgHex", nc.selectedTabBgHex)
+            put("showLabels", nc.showLabels)
+        })
+
+        val ic = settings.iconCustomization
+        put("iconCustomization", JSONObject().apply {
+            put("iconStyle", ic.iconStyle.name)
+            put("playerIconPack", ic.playerIconPack.name)
+            put("iconSizeScale", ic.iconSizeScale.toDouble())
+            put("accentHexOverride", ic.accentHexOverride)
+        })
+
+        val ga = settings.granularAnimations
+        put("granularAnimations", JSONObject().apply {
+            put("smoothTransitions", ga.smoothTransitions)
+            put("albumArtworkAnimations", ga.albumArtworkAnimations)
+            put("playerTransitions", ga.playerTransitions)
+            put("lyricsAnimations", ga.lyricsAnimations)
+            put("buttonAnimations", ga.buttonAnimations)
+            put("screenOpeningAnimations", ga.screenOpeningAnimations)
+            put("miniPlayerExpansionAnimations", ga.miniPlayerExpansionAnimations)
+        })
+
+        val dc = settings.displayCustomization
+        put("displayCustomization", JSONObject().apply {
+            put("fontScale", dc.fontScale.toDouble())
+            put("densityScale", dc.densityScale.toDouble())
+            put("interfaceScaleMode", dc.interfaceScaleMode.name)
+            put("reducedMotion", dc.reducedMotion)
+            put("batteryFriendlyMode", dc.batteryFriendlyMode)
+        })
+
+        put("showPlaybackNotifications", settings.showPlaybackNotifications)
+        put("showLockScreenControls", settings.showLockScreenControls)
+        put("showNotificationArtwork", settings.showNotificationArtwork)
+
+        if (includeProfiles) {
+            put("activeProfileId", settings.activeProfileId ?: "")
+            put("savedProfiles", JSONArray().apply {
+                settings.savedProfiles.forEach { prof ->
+                    put(JSONObject().apply {
+                        put("id", prof.id)
+                        put("name", prof.name)
+                        put("createdAtMs", prof.createdAtMs)
+                        put("snapshotJson", prof.snapshotJson)
+                    })
                 }
-                put("lyricsSettings", lyricsJson)
-
-                val offsetsJson = JSONObject()
-                settings.songLyricsOffsets.forEach { (k, v) -> offsetsJson.put(k, v) }
-                put("songLyricsOffsets", offsetsJson)
-
-                val scanner = settings.smartScannerSettings
-                val scannerJson = JSONObject().apply {
-                    put("isSmartScannerEnabled", scanner.isSmartScannerEnabled)
-                    put("scanMusicOnly", scanner.scanMusicOnly)
-                    put("excludeRingtones", scanner.excludeRingtones)
-                    put("excludeNotifications", scanner.excludeNotifications)
-                    put("excludeAlarms", scanner.excludeAlarms)
-                    put("excludeSystemSounds", scanner.excludeSystemSounds)
-                    put("excludeVoiceRecordings", scanner.excludeVoiceRecordings)
-                    put("excludePodcasts", scanner.excludePodcasts)
-                    put("excludeAudiobooks", scanner.excludeAudiobooks)
-                    put("excludeShortClips", scanner.excludeShortClips)
-                    put("excludeDuplicates", scanner.excludeDuplicates)
-                    put("minDurationSeconds", scanner.minDurationSeconds)
-                    put("maxDurationSeconds", scanner.maxDurationSeconds)
-                    put("includedFolderPaths", JSONArray(scanner.includedFolderPaths))
-                    put("excludedFolderPaths", JSONArray(scanner.excludedFolderPaths))
-                }
-                put("smartScannerSettings", scannerJson)
-                put("homeSortOption", settings.homeSortOption.name)
-                put("homeSortAscending", settings.homeSortAscending)
-                put("customSongOrderIds", JSONArray(settings.customSongOrderIds.distinct()))
-                put("preferredRefreshRate", settings.preferredRefreshRate.name)
-                put("animationPerformanceMode", settings.animationPerformanceMode.name)
-            }
-
-            prefs.edit().putString(KEY_SETTINGS_JSON, json.toString()).apply()
-        } catch (_: Exception) {}
+            })
+        }
     }
 
     fun loadStats(): ListeningStatistics {

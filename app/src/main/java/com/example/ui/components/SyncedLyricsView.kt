@@ -74,7 +74,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
@@ -84,12 +87,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.AnimationPerformanceMode
 import com.example.data.model.LyricsAlignment
+import com.example.data.model.LyricsAnimationStyle
+import com.example.data.model.LyricsBackgroundStyle
 import com.example.data.model.LyricsCustomizationSettings
 import com.example.data.model.LyricsFontWeight
 import com.example.data.model.LyricsHighlightColor
 import com.example.data.model.LyricsLine
 import com.example.ui.theme.LocalAnimationPerformanceMode
+import com.example.ui.theme.SoniqThemeEngine
 import com.example.ui.theme.neoBrutal
+import com.example.ui.theme.resolveLyricsFontFamily
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -107,7 +114,8 @@ fun SyncedLyricsView(
     lyricsSettings: LyricsCustomizationSettings = LyricsCustomizationSettings(),
     onUpdateLyricsSettings: (((LyricsCustomizationSettings) -> LyricsCustomizationSettings) -> Unit)? = null,
     onImportLyrics: ((String) -> Unit)? = null,
-    showToolbar: Boolean = true
+    showToolbar: Boolean = true,
+    animateLyrics: Boolean = true
 ) {
     val neo = MaterialTheme.neoBrutal
     val animMode = LocalAnimationPerformanceMode.current
@@ -121,22 +129,45 @@ fun SyncedLyricsView(
     var isSearchActive by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
 
-    var localOffsetMs by remember(currentOffsetMs) { mutableLongStateOf(currentOffsetMs) }
+    val resolvedInitialOffset = if (currentOffsetMs != 0L) currentOffsetMs else lyricsSettings.defaultOffsetMs
+    var localOffsetMs by remember(resolvedInitialOffset) { mutableLongStateOf(resolvedInitialOffset) }
     val effectivePositionMs = (currentPositionMs + localOffsetMs).coerceAtLeast(0L)
 
-    // Use selected highlight color, defaulting Vox Pink to active theme pink
-    val highlightColor = if (lyricsSettings.highlightColor == LyricsHighlightColor.HOT_PINK) {
-        neo.pink
-    } else if (lyricsSettings.highlightColor == LyricsHighlightColor.VOX_YELLOW) {
+    // Active highlight color: custom HEX overrides preset when set
+    val highlightColor = remember(
+        lyricsSettings.customActiveColorHex,
+        lyricsSettings.highlightColor,
+        neo.pink,
         neo.yellow
-    } else {
-        Color(lyricsSettings.highlightColor.colorHex)
+    ) {
+        SoniqThemeEngine.parseHexColorOrNull(lyricsSettings.customActiveColorHex)
+            ?: when (lyricsSettings.highlightColor) {
+                LyricsHighlightColor.HOT_PINK -> neo.pink
+                LyricsHighlightColor.VOX_YELLOW -> neo.yellow
+                else -> Color(lyricsSettings.highlightColor.colorHex)
+            }
+    }
+
+    val lyricsFontFamily = remember(lyricsSettings.fontFamily) {
+        resolveLyricsFontFamily(lyricsSettings.fontFamily)
+    }
+
+    val lyricsContainerModifier = when (lyricsSettings.backgroundStyle) {
+        LyricsBackgroundStyle.THEME_SOLID -> Modifier.background(Color.Transparent)
+        LyricsBackgroundStyle.SOFT_TINT -> Modifier.background(
+            Brush.verticalGradient(
+                listOf(highlightColor.copy(alpha = 0.14f), neo.background)
+            )
+        )
+        LyricsBackgroundStyle.DARK_CINEMA -> Modifier.background(Color.Black)
+        LyricsBackgroundStyle.GLASS_CARD -> Modifier.background(neo.card)
     }
 
     if (lyrics.isEmpty()) {
         Box(
             modifier = modifier
                 .fillMaxSize()
+                .then(lyricsContainerModifier)
                 .padding(horizontal = 24.dp),
             contentAlignment = Alignment.Center
         ) {
@@ -216,10 +247,14 @@ fun SyncedLyricsView(
     val activeIndex = lyrics.indexOfLast { it.timestampMs <= effectivePositionMs }.coerceAtLeast(0)
     val listState = rememberLazyListState()
 
-    LaunchedEffect(activeIndex, animMode) {
-        if (activeIndex in lyrics.indices) {
+    LaunchedEffect(activeIndex, animMode, lyricsSettings.autoScrollEnabled, animateLyrics) {
+        if (lyricsSettings.autoScrollEnabled && activeIndex in lyrics.indices) {
             val targetScroll = (activeIndex - 3).coerceAtLeast(0)
-            if (animMode == AnimationPerformanceMode.DISABLED_NON_ESSENTIAL) {
+            if (!animateLyrics ||
+                animMode == AnimationPerformanceMode.DISABLED_NON_ESSENTIAL ||
+                animMode == AnimationPerformanceMode.MINIMAL ||
+                lyricsSettings.animationStyle == LyricsAnimationStyle.INSTANT
+            ) {
                 listState.scrollToItem(targetScroll)
             } else {
                 listState.animateScrollToItem(targetScroll)
@@ -252,12 +287,15 @@ fun SyncedLyricsView(
         }.toSet()
     }
 
+    val effectiveShowToolbar = showToolbar && !lyricsSettings.fullScreenMode
+
     Column(
         modifier = modifier
             .fillMaxSize()
+            .then(lyricsContainerModifier)
             .testTag("synced_lyrics_view")
     ) {
-        if (showToolbar) {
+        if (effectiveShowToolbar) {
             // Compact Neo-Brutalist Tools Strip
             Row(
                 modifier = Modifier
@@ -407,9 +445,25 @@ fun SyncedLyricsView(
             }
         }
 
-        // Scrollable Lyrics List: Apple Music smooth zoom/glow on active line + muted blue unfocused lyrics
-        val mutedBluePast = if (neo.isDark) Color(0xFF6B94BF) else Color(0xFF456D96)
-        val mutedBlueUpcoming = if (neo.isDark) Color(0xFF88B4E3) else Color(0xFF345E8C)
+        // Scrollable Lyrics List: Apple Music smooth zoom/glow on active line + custom/muted unfocused lyrics
+        val customUnfocused = remember(lyricsSettings.customUnfocusedColorHex) {
+            SoniqThemeEngine.parseHexColorOrNull(lyricsSettings.customUnfocusedColorHex)
+        }
+        val mutedBluePast = customUnfocused?.copy(alpha = 0.65f)
+            ?: if (lyricsSettings.backgroundStyle == LyricsBackgroundStyle.DARK_CINEMA || neo.isDark) Color(0xFF6B94BF) else Color(0xFF456D96)
+        val mutedBlueUpcoming = customUnfocused
+            ?: if (lyricsSettings.backgroundStyle == LyricsBackgroundStyle.DARK_CINEMA || neo.isDark) Color(0xFF88B4E3) else Color(0xFF345E8C)
+
+        val allowLyricsAnim = animateLyrics && animMode == AnimationPerformanceMode.FULL &&
+            lyricsSettings.animationStyle != LyricsAnimationStyle.INSTANT
+
+        val activeGlowShadow = if (lyricsSettings.currentLyricGlowEnabled && lyricsSettings.glowIntensity > 0f) {
+            Shadow(
+                color = highlightColor.copy(alpha = (0.35f + lyricsSettings.glowIntensity * 0.45f).coerceIn(0f, 0.9f)),
+                offset = Offset(0f, 0f),
+                blurRadius = (8f + lyricsSettings.glowIntensity * 18f)
+            )
+        } else null
 
         LazyColumn(
             state = listState,
@@ -434,9 +488,17 @@ fun SyncedLyricsView(
                     else -> mutedBlueUpcoming
                 }
 
-                val scale = if (animMode == AnimationPerformanceMode.FULL) {
+                val targetScale = when {
+                    !isActive -> 1.0f
+                    lyricsSettings.animationStyle == LyricsAnimationStyle.SCALE_POP -> 1.08f
+                    lyricsSettings.animationStyle == LyricsAnimationStyle.SMOOTH_SPRING -> 1.05f
+                    lyricsSettings.animationStyle == LyricsAnimationStyle.FADE_ONLY -> 1.02f
+                    else -> 1.0f
+                }
+
+                val scale = if (allowLyricsAnim) {
                     val animScale by animateFloatAsState(
-                        targetValue = if (isActive) 1.07f else 1.0f,
+                        targetValue = targetScale,
                         animationSpec = spring(
                             dampingRatio = Spring.DampingRatioNoBouncy,
                             stiffness = Spring.StiffnessMediumLow
@@ -448,7 +510,7 @@ fun SyncedLyricsView(
                     if (isActive && animMode == AnimationPerformanceMode.REDUCED) 1.04f else 1.0f
                 }
 
-                val textColor = if (animMode == AnimationPerformanceMode.FULL) {
+                val textColor = if (allowLyricsAnim) {
                     val animColor by animateColorAsState(
                         targetValue = targetColor,
                         label = "lyric_color"
@@ -458,7 +520,7 @@ fun SyncedLyricsView(
                     targetColor
                 }
 
-                val blurDp = if (animMode == AnimationPerformanceMode.FULL && !isActive && isPast && lyricsSettings.inactiveBlurDp > 0f) {
+                val blurDp = if (allowLyricsAnim && !isActive && isPast && lyricsSettings.inactiveBlurDp > 0f) {
                     lyricsSettings.inactiveBlurDp.dp
                 } else 0.dp
 
@@ -510,10 +572,12 @@ fun SyncedLyricsView(
                                 Text(
                                     text = "${word.word} ",
                                     style = MaterialTheme.typography.titleLarge.copy(
+                                        fontFamily = lyricsFontFamily,
                                         fontSize = (lyricsSettings.fontSizeSp * 1.06f).sp,
                                         fontWeight = FontWeight.ExtraBold,
                                         letterSpacing = lyricsSettings.letterSpacingSp.sp,
-                                        lineHeight = (lyricsSettings.fontSizeSp * 1.32f).sp
+                                        lineHeight = (lyricsSettings.fontSizeSp * 1.32f).sp,
+                                        shadow = if (isWordActive) activeGlowShadow else null
                                     ),
                                     color = wordColor
                                 )
@@ -523,10 +587,12 @@ fun SyncedLyricsView(
                         Text(
                             text = line.text,
                             style = MaterialTheme.typography.titleLarge.copy(
+                                fontFamily = lyricsFontFamily,
                                 fontSize = if (isActive) (lyricsSettings.fontSizeSp * 1.10f).sp else (lyricsSettings.fontSizeSp * 0.84f).sp,
                                 fontWeight = if (isActive) FontWeight.ExtraBold else composeFontWeight,
                                 letterSpacing = lyricsSettings.letterSpacingSp.sp,
-                                lineHeight = if (isActive) (lyricsSettings.fontSizeSp * 1.34f).sp else (lyricsSettings.fontSizeSp * 1.2f).sp
+                                lineHeight = if (isActive) (lyricsSettings.fontSizeSp * 1.34f).sp else (lyricsSettings.fontSizeSp * 1.2f).sp,
+                                shadow = if (isActive) activeGlowShadow else null
                             ),
                             color = textColor,
                             textAlign = composeTextAlign,
@@ -539,6 +605,7 @@ fun SyncedLyricsView(
                         Text(
                             text = line.translation,
                             style = MaterialTheme.typography.bodySmall.copy(
+                                fontFamily = lyricsFontFamily,
                                 fontSize = (lyricsSettings.fontSizeSp * 0.65f).sp,
                                 fontWeight = FontWeight.SemiBold,
                                 lineHeight = (lyricsSettings.fontSizeSp * 0.92f).sp
@@ -745,7 +812,11 @@ fun SyncedLyricsView(
                                 fontWeight = composeFontWeight
                             ),
                             color = if (neo.isDark) Color(0xFF88B4E3) else Color(0xFF345E8C),
-                            modifier = Modifier.blur(lyricsSettings.inactiveBlurDp.dp)
+                            modifier = if (lyricsSettings.inactiveBlurDp > 0f && animMode == AnimationPerformanceMode.FULL) {
+                                Modifier.blur(lyricsSettings.inactiveBlurDp.dp)
+                            } else {
+                                Modifier
+                            }
                         )
                     }
                 }

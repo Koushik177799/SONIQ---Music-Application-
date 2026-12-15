@@ -18,6 +18,7 @@ enum class RefreshRateOption(val targetHz: Int, val displayName: String, val sho
 enum class AnimationPerformanceMode(val displayName: String, val subtitle: String) {
     FULL("Full Animations", "Smooth transitions, vinyl spin & lyric motion"),
     REDUCED("Reduced Animations", "Short crisp transitions, minimal GPU work"),
+    MINIMAL("Minimal Animations", "Essential feedback only with crisp fades"),
     DISABLED_NON_ESSENTIAL("Disable Non-essential", "Instant transitions & maximum battery/FPS")
 }
 
@@ -50,6 +51,7 @@ enum class LyricsHighlightColor(val displayName: String, val colorHex: Long) {
 
 @Immutable
 data class LyricsCustomizationSettings(
+    val fontFamily: LyricsFontFamily = LyricsFontFamily.ROBOTO_CONDENSED,
     val fontWeight: LyricsFontWeight = LyricsFontWeight.BOLD,
     val fontSizeSp: Float = 24f,
     val lineSpacingFactor: Float = 1.35f,
@@ -57,8 +59,16 @@ data class LyricsCustomizationSettings(
     val alignment: LyricsAlignment = LyricsAlignment.CENTER,
     val textOpacity: Float = 0.95f,
     val highlightColor: LyricsHighlightColor = LyricsHighlightColor.HOT_PINK,
+    val customActiveColorHex: String = "",
+    val customUnfocusedColorHex: String = "",
+    val currentLyricGlowEnabled: Boolean = true,
     val glowIntensity: Float = 0.85f,
     val inactiveBlurDp: Float = 0f,
+    val backgroundStyle: LyricsBackgroundStyle = LyricsBackgroundStyle.THEME_SOLID,
+    val animationStyle: LyricsAnimationStyle = LyricsAnimationStyle.SMOOTH_SPRING,
+    val autoScrollEnabled: Boolean = true,
+    val defaultOffsetMs: Long = 0L,
+    val fullScreenMode: Boolean = false,
     val isWordByWordKaraokeEnabled: Boolean = false,
     val showTranslation: Boolean = false,
     val autoDisplayLyrics: Boolean = false,
@@ -108,6 +118,7 @@ enum class VisualizerType(val displayName: String) {
     GLOWING_ORB("Luminescent Aura")
 }
 
+@Immutable
 data class AudioTelemetry(
     val sampleRateHz: Int = 48000,
     val bitDepth: Int = 24,
@@ -146,6 +157,7 @@ enum class BitrateFilterTier(val displayName: String) {
     LOW_UNDER_192("Low (<192 kbps)")
 }
 
+@Immutable
 data class LibraryQualityFilter(
     val selectedFormats: Set<String> = emptySet(),
     val losslessOnly: Boolean = false,
@@ -239,9 +251,25 @@ data class PlayerSettings(
     val homeSortAscending: Boolean = false,
     val customSongOrderIds: List<String> = emptyList(),
     val preferredRefreshRate: RefreshRateOption = RefreshRateOption.AUTO,
-    val animationPerformanceMode: AnimationPerformanceMode = AnimationPerformanceMode.FULL
+    val animationPerformanceMode: AnimationPerformanceMode = AnimationPerformanceMode.FULL,
+    // Deep Customization Engine
+    val appThemePreset: AppThemePreset = AppThemePreset.KOMI_INDUSTRIAL,
+    val activeCustomTheme: CustomThemeStudioData = CustomThemeStudioData(),
+    val savedCustomThemes: List<CustomThemeStudioData> = emptyList(),
+    val homeCustomization: HomeCustomizationSettings = HomeCustomizationSettings(),
+    val playerCustomization: PlayerCustomizationSettings = PlayerCustomizationSettings(),
+    val navCustomization: NavigationCustomizationSettings = NavigationCustomizationSettings(),
+    val iconCustomization: IconCustomizationSettings = IconCustomizationSettings(),
+    val granularAnimations: GranularAnimationSettings = GranularAnimationSettings(),
+    val displayCustomization: DisplayCustomizationSettings = DisplayCustomizationSettings(),
+    val activeProfileId: String? = null,
+    val savedProfiles: List<CustomizationProfile> = emptyList(),
+    val showPlaybackNotifications: Boolean = true,
+    val showLockScreenControls: Boolean = true,
+    val showNotificationArtwork: Boolean = true
 )
 
+@Immutable
 data class ListeningStatistics(
     val totalPlaySeconds: Long = 0L,
     val tracksCompleted: Int = 0,

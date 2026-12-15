@@ -190,9 +190,9 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-        // ── APPEARANCE Section Header ─────────────────────────────────────────
+        // ── 1. APPEARANCE Section Header ───────────────────────────────────────
         Text(
-            text = "APPEARANCE",
+            text = "1. APPEARANCE",
             style = MaterialTheme.typography.labelLarge.copy(
                 fontWeight = FontWeight.ExtraBold,
                 letterSpacing = 0.8.sp,
@@ -515,6 +515,8 @@ fun SettingsScreen(
         }
 
         item(key = "settings_lyrics", contentType = "lyrics_card") {
+            Column(modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
+                SettingsNeoSectionLabel("5. LYRICS")
             // ── Lyrics Card with Indicator Swatch & Auto-Display Lyrics Toggle ───────
             NeoBrutalCard(
                 modifier = Modifier
@@ -672,11 +674,118 @@ fun SettingsScreen(
                         )
                     }
                 }
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            NeoBrutalCard(
+                modifier = Modifier.fillMaxWidth().testTag("settings_open_lyrics_studio_btn"),
+                backgroundColor = neo.card,
+                cornerRadius = neo.cornerRadius,
+                onClick = { viewModel.openSubScreen(SoniqSubScreen.LYRICS_CUSTOMIZATION) }
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("OPEN FULL LYRICS STUDIO (FONTS, GLOW & MOTION)", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold), color = neo.textPrimary, modifier = Modifier.weight(1f))
+                    Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Open Lyrics Studio", tint = neo.iconPrimary)
+                }
+            }
             }
         }
+
+        // ── 2. THEME STUDIO & 3. HOME SCREEN & 4. MUSIC PLAYER STUDIO ENTRY HUB ──
+        item(key = "settings_customization_studios_hub", contentType = "studio_hub") {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                SettingsNeoSectionLabel("2. THEME STUDIO")
+                NeoBrutalCard(
+                    modifier = Modifier.fillMaxWidth().testTag("settings_open_theme_studio_btn"),
+                    backgroundColor = neo.yellow.copy(alpha = 0.30f),
+                    cornerRadius = neo.cornerRadius,
+                    onClick = { viewModel.openSubScreen(SoniqSubScreen.THEME_STUDIO) }
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Theme Studio (15 Themes & 13-Color Editor)",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                color = neo.textPrimary
+                            )
+                            Text(
+                                text = "Active: ${settings.appThemePreset.displayName} • HEX/RGB picker, palettes, save & duplicate",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = neo.textSecondary
+                            )
+                        }
+                        Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Open Theme Studio", tint = neo.iconPrimary)
+                    }
+                }
+
+                SettingsNeoSectionLabel("3. HOME SCREEN")
+                NeoBrutalCard(
+                    modifier = Modifier.fillMaxWidth().testTag("settings_open_home_cust_btn"),
+                    cornerRadius = neo.cornerRadius,
+                    onClick = { viewModel.openSubScreen(SoniqSubScreen.HOME_CUSTOMIZATION) }
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Home Screen Layout & Sections",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                color = neo.textPrimary
+                            )
+                            Text(
+                                text = "${settings.homeCustomization.layoutMode.displayName} • ${settings.homeCustomization.songCardStyle.displayName} • Reorder & toggle shelves",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = neo.textSecondary
+                            )
+                        }
+                        Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Open Home Customization", tint = neo.iconPrimary)
+                    }
+                }
+
+                SettingsNeoSectionLabel("4. MUSIC PLAYER")
+                NeoBrutalCard(
+                    modifier = Modifier.fillMaxWidth().testTag("settings_open_player_cust_btn"),
+                    cornerRadius = neo.cornerRadius,
+                    onClick = { viewModel.openSubScreen(SoniqSubScreen.PLAYER_CUSTOMIZATION) }
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Music Player & Mini-Player Studio",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                color = neo.textPrimary
+                            )
+                            Text(
+                                text = "${settings.playerCustomization.layoutStyle.displayName} • ${settings.playerCustomization.progressBarStyle.displayName} • Controls & backgrounds",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = neo.textSecondary
+                            )
+                        }
+                        Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Open Player Customization", tint = neo.iconPrimary)
+                    }
+                }
+            }
         }
 
-        // ── DISPLAY → REFRESH RATE ────────────────────────────────────────────
+        // ── 9. DISPLAY → REFRESH RATE & SCALING ───────────────────────────────
         item(key = "settings_display_refresh_rate", contentType = "display_refresh_rate") {
             Column(
                 modifier = Modifier
@@ -684,7 +793,7 @@ fun SettingsScreen(
                     .padding(top = 8.dp)
                     .testTag("settings_display_section")
             ) {
-                SettingsNeoSectionLabel("DISPLAY")
+                SettingsNeoSectionLabel("9. DISPLAY")
 
                 NeoBrutalCard(
                     modifier = Modifier
@@ -786,12 +895,33 @@ fun SettingsScreen(
                             style = MaterialTheme.typography.labelSmall,
                             color = neo.textSecondary
                         )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        NeoBrutalCard(
+                            modifier = Modifier.fillMaxWidth().testTag("settings_open_display_studio_btn"),
+                            backgroundColor = neo.background,
+                            cornerRadius = neo.cornerRadius,
+                            onClick = { viewModel.openSubScreen(SoniqSubScreen.DISPLAY_PERFORMANCE) }
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "FONT SCALE, DENSITY & UI MODE (${settings.displayCustomization.interfaceScaleMode.displayName.uppercase()})",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                    color = neo.textPrimary,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Open Display Studio", tint = neo.iconPrimary, modifier = Modifier.size(18.dp))
+                            }
+                        }
                     }
                 }
             }
         }
 
-        // ── PERFORMANCE → ANIMATIONS & REAL-TIME FRAME MONITOR ────────────────
+        // ── 8. ANIMATIONS & 10. PERFORMANCE → REAL-TIME FRAME MONITOR ─────────
         item(key = "settings_performance_animations", contentType = "performance_card") {
             Column(
                 modifier = Modifier
@@ -799,7 +929,7 @@ fun SettingsScreen(
                     .padding(top = 8.dp)
                     .testTag("settings_performance_section")
             ) {
-                SettingsNeoSectionLabel("PERFORMANCE")
+                SettingsNeoSectionLabel("8. ANIMATIONS & 10. PERFORMANCE")
 
                 NeoBrutalCard(
                     modifier = Modifier
@@ -939,12 +1069,36 @@ fun SettingsScreen(
                                 modifier = Modifier.weight(1f)
                             )
                         }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+                        NeoBrutalCard(
+                            modifier = Modifier.fillMaxWidth().testTag("settings_open_anim_studio_btn"),
+                            backgroundColor = neo.background,
+                            cornerRadius = neo.cornerRadius,
+                            onClick = { viewModel.openSubScreen(SoniqSubScreen.ANIMATIONS_CUSTOMIZATION) }
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "GRANULAR ANIMATION SWITCHES (7 MOTION CONTROLS)",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                    color = neo.textPrimary,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Open Animation Studio", tint = neo.iconPrimary, modifier = Modifier.size(18.dp))
+                            }
+                        }
                     }
                 }
             }
         }
 
         item(key = "settings_nav_tabs", contentType = "nav_tabs_card") {
+            Column(modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
+                SettingsNeoSectionLabel("6. NAVIGATION")
             // ── Navigation Tabs Card + Yellow "CUSTOMIZE TABS" Button ───────────────
             NeoBrutalCard(
                 modifier = Modifier.fillMaxWidth(),
@@ -1008,14 +1162,43 @@ fun SettingsScreen(
                         )
                     }
                 }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
+                ) {
+                    NeoBrutalCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_open_nav_studio_btn"),
+                        backgroundColor = neo.background,
+                        cornerRadius = neo.cornerRadius,
+                        onClick = { viewModel.openSubScreen(SoniqSubScreen.NAV_CUSTOMIZATION) }
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "NAVIGATION STUDIO (${settings.navCustomization.layoutMode.displayName.uppercase()} • LABELS & COLORS)",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                color = neo.textPrimary,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Open Navigation Studio", tint = neo.iconPrimary, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
             }
         }
+            }
         }
 
         item(key = "settings_library_scanner", contentType = "library_scanner_card") {
             Column(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                // ── LIBRARY & SMART MUSIC SCANNER ──────────────────────────────────────
-                SettingsNeoSectionLabel("LIBRARY & SCANNER")
+                // ── 12. MUSIC LIBRARY & SMART MUSIC SCANNER ────────────────────────────
+                SettingsNeoSectionLabel("12. MUSIC LIBRARY")
 
                 NeoBrutalCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 5.dp) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1172,9 +1355,10 @@ fun SettingsScreen(
         }
 
         item(key = "settings_audio_eq", contentType = "audio_eq_card") {
+            val hwAudio = remember { viewModel.getAudioHardwareCapabilities() }
             Column(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                // ── AUDIO ENGINE & EQUALIZER ───────────────────────────────────────────
-                SettingsNeoSectionLabel("AUDIO ENGINE & EQUALIZER")
+                // ── 11. AUDIO & 13. PLAYBACK ───────────────────────────────────────────
+                SettingsNeoSectionLabel("11. AUDIO")
 
                 NeoBrutalCard(
                     modifier = Modifier.fillMaxWidth(),
@@ -1201,15 +1385,51 @@ fun SettingsScreen(
                     }
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
-                        Text("Equalizer & Spatial DSP", fontWeight = FontWeight.ExtraBold, color = neo.textPrimary)
-                        Text("10-band EQ, Bass Boost, Treble, Preamp", style = MaterialTheme.typography.bodySmall, color = neo.textSecondary)
+                        Text("Equalizer & Studio DSP", fontWeight = FontWeight.ExtraBold, color = neo.textPrimary)
+                        Text("5/10/20-band EQ, Bass Boost, Treble, Balance & Preamp", style = MaterialTheme.typography.bodySmall, color = neo.textSecondary)
                     }
                 }
                 Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Open Equalizer", tint = neo.iconPrimary)
             }
         }
 
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // Honest Hardware Audio Output & Supported Formats Card
+        NeoBrutalCard(
+            modifier = Modifier.fillMaxWidth().testTag("settings_audio_hardware_card"),
+            cornerRadius = neo.cornerRadius
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "AUDIO OUTPUT & SUPPORTED FORMATS",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                    color = neo.sectionHeaderAccent
+                )
+                Text(
+                    text = "Active Outputs: ${hwAudio.activeOutputDevices.joinToString(", ")}",
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
+                    color = neo.textPrimary
+                )
+                Text(
+                    text = "Native Formats: ${hwAudio.supportedFormats.joinToString(", ")}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = neo.textSecondary
+                )
+                Text(
+                    text = if (hwAudio.maxSupportedSampleRateHz > 48000) {
+                        "Hardware Output Rate: Up to ${hwAudio.maxSupportedSampleRateHz / 1000} kHz PCM / FLAC supported"
+                    } else {
+                        "Hardware Output Rate: Standard ${hwAudio.maxSupportedSampleRateHz / 1000} kHz PCM output"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = neo.textSecondary
+                )
+            }
+        }
+
         Spacer(modifier = Modifier.height(12.dp))
+        SettingsNeoSectionLabel("13. PLAYBACK")
 
         NeoBrutalCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 5.dp) {
             Column(modifier = Modifier.padding(16.dp)) {
@@ -1255,8 +1475,8 @@ fun SettingsScreen(
 
         item(key = "settings_player_icons", contentType = "player_icons_card") {
             Column(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                // ── PLAYER EXPERIENCE & APP ICONS ──────────────────────────────────────
-                SettingsNeoSectionLabel("PLAYER & APP ICONS")
+                // ── 7. ICONS & PLAYER QUICK CONTROLS ───────────────────────────────────
+                SettingsNeoSectionLabel("7. ICONS")
 
                 NeoBrutalCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 5.dp) {
             Column(modifier = Modifier.padding(16.dp)) {
@@ -1332,15 +1552,107 @@ fun SettingsScreen(
                         }
                     }
                 }
+                Spacer(modifier = Modifier.height(12.dp))
+                NeoBrutalCard(
+                    modifier = Modifier.fillMaxWidth().testTag("settings_open_icons_studio_btn"),
+                    backgroundColor = neo.background,
+                    cornerRadius = neo.cornerRadius,
+                    onClick = { viewModel.openSubScreen(SoniqSubScreen.ICONS_PERSONALIZATION) }
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "OPEN ICONS & PERSONALIZATION STUDIO (PACKS & SCALING)",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                            color = neo.textPrimary,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Open Icons Studio", tint = neo.iconPrimary, modifier = Modifier.size(18.dp))
+                    }
+                }
             }
         }
             }
         }
 
+        // ── 14. NOTIFICATIONS & 15. STORAGE / PROFILES ────────────────────────
+        item(key = "settings_notifications_storage", contentType = "notif_storage_card") {
+            val totalTracks by viewModel.sortedHomeTracks.collectAsStateWithLifecycle()
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                SettingsNeoSectionLabel("14. NOTIFICATIONS")
+                NeoBrutalCard(modifier = Modifier.fillMaxWidth().testTag("settings_notifications_card"), cornerRadius = neo.cornerRadius) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        SettingSwitchRow(
+                            title = "Playback Media Notifications",
+                            subtitle = "Show persistent media controls while playing audio",
+                            checked = settings.showPlaybackNotifications,
+                            onCheckedChange = { c ->
+                                viewModel.updateNotificationSettings(c, settings.showLockScreenControls, settings.showNotificationArtwork)
+                            },
+                            switchModifier = Modifier.testTag("notif_playback_switch")
+                        )
+                        SettingSwitchRow(
+                            title = "Lock-Screen Controls",
+                            subtitle = "Expose play/pause and skip controls on lock screen",
+                            checked = settings.showLockScreenControls,
+                            onCheckedChange = { c ->
+                                viewModel.updateNotificationSettings(settings.showPlaybackNotifications, c, settings.showNotificationArtwork)
+                            },
+                            switchModifier = Modifier.testTag("notif_lockscreen_switch")
+                        )
+                        SettingSwitchRow(
+                            title = "Album Artwork in Notification",
+                            subtitle = "Display high-resolution cover art inside the media shade",
+                            checked = settings.showNotificationArtwork,
+                            onCheckedChange = { c ->
+                                viewModel.updateNotificationSettings(settings.showPlaybackNotifications, settings.showLockScreenControls, c)
+                            },
+                            switchModifier = Modifier.testTag("notif_artwork_switch")
+                        )
+                    }
+                }
+
+                SettingsNeoSectionLabel("15. STORAGE & CUSTOMIZATION PROFILES")
+                NeoBrutalCard(modifier = Modifier.fillMaxWidth().testTag("settings_storage_profiles_card"), cornerRadius = neo.cornerRadius) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = "Indexed Local Songs: ${totalTracks.size} • Saved Custom Themes: ${settings.savedCustomThemes.size} • Profiles: ${settings.savedProfiles.size}",
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
+                            color = neo.textPrimary
+                        )
+                        NeoBrutalCard(
+                            modifier = Modifier.fillMaxWidth().testTag("settings_open_profiles_btn"),
+                            backgroundColor = neo.yellow.copy(alpha = 0.35f),
+                            cornerRadius = neo.cornerRadius,
+                            onClick = { viewModel.openSubScreen(SoniqSubScreen.PROFILES_MANAGER) }
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Customization Profiles (Export / Import JSON)", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold), color = neo.textPrimary)
+                                    Text("Save, switch, duplicate, backup or restore your full setup", style = MaterialTheme.typography.bodySmall, color = neo.textSecondary)
+                                }
+                                Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Open Profiles Manager", tint = neo.iconPrimary)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         item(key = "settings_updates_developer", contentType = "updates_dev_card") {
             Column(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                // ── UPDATES & DEVELOPER INFORMATION ────────────────────────────────────
-                SettingsNeoSectionLabel("UPDATES & DEVELOPER")
+                // ── 16. DEVELOPER INFORMATION & 17. ABOUT SONIQ ────────────────────────
+                SettingsNeoSectionLabel("16. DEVELOPER INFORMATION & 17. ABOUT SONIQ")
 
                 NeoBrutalCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 5.dp) {
             Column(modifier = Modifier.padding(16.dp)) {

@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -18,23 +19,30 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.model.AnimationPerformanceMode
+import com.example.data.model.NavigationLayoutMode
+import com.example.data.model.PlayerCustomizationSettings
 import com.example.ui.components.AnimatedLiquidAuroraBackground
 import com.example.ui.components.MiniPlayer
 import com.example.ui.components.SleepTimerSheet
 import com.example.ui.components.SoniqBottomNavBar
+import com.example.ui.components.SoniqSideNavRail
 import com.example.ui.screens.equalizer.EqualizerScreen
 import com.example.ui.screens.home.HomeScreen
 import com.example.ui.screens.library.LibraryScreen
@@ -45,8 +53,17 @@ import com.example.ui.screens.scanner.DuplicateSongsScreen
 import com.example.ui.screens.scanner.ExcludedFilesScreen
 import com.example.ui.screens.scanner.SmartScannerSettingsScreen
 import com.example.ui.screens.search.SearchScreen
+import com.example.ui.screens.settings.AnimationsCustomizationScreen
+import com.example.ui.screens.settings.DisplayAndPerformanceScreen
+import com.example.ui.screens.settings.HomeCustomizationScreen
+import com.example.ui.screens.settings.IconsPersonalizationScreen
+import com.example.ui.screens.settings.LyricsCustomizationScreen
+import com.example.ui.screens.settings.NavigationCustomizationScreen
+import com.example.ui.screens.settings.PlayerCustomizationScreen
+import com.example.ui.screens.settings.ProfilesManagerScreen
 import com.example.ui.screens.settings.SettingsScreen
 import com.example.ui.screens.settings.SongOrderManagementScreen
+import com.example.ui.screens.settings.ThemeStudioScreen
 import com.example.ui.theme.CustomThemeConfig
 import com.example.ui.theme.LocalAnimationPerformanceMode
 import com.example.ui.theme.SoniqTheme
@@ -85,7 +102,13 @@ class MainActivity : ComponentActivity() {
         setContent {
             val viewModel: SoniqViewModel = viewModel()
 
-            // Request Audio and Notification Permissions for Android 13+ (POST_NOTIFICATIONS & READ_MEDIA_AUDIO)
+            // Request only missing permissions; NEVER trigger a full-storage rescan on every launch
+            // when audio permission is already granted (catalog initializes automatically if empty).
+            val audioPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                android.Manifest.permission.READ_MEDIA_AUDIO
+            } else {
+                android.Manifest.permission.READ_EXTERNAL_STORAGE
+            }
             val permissionsToRequest = remember {
                 buildList {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -97,18 +120,29 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            val hadAudioPermissionBeforeRequest = remember {
+                ContextCompat.checkSelfPermission(this@MainActivity, audioPermission) ==
+                    PackageManager.PERMISSION_GRANTED
+            }
+
             val permissionLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.RequestMultiplePermissions()
             ) { perms ->
-                val hasAudio = perms[android.Manifest.permission.READ_MEDIA_AUDIO] == true ||
+                val hasAudioNow = perms[android.Manifest.permission.READ_MEDIA_AUDIO] == true ||
                     perms[android.Manifest.permission.READ_EXTERNAL_STORAGE] == true
-                if (hasAudio) {
+                if (hasAudioNow && !hadAudioPermissionBeforeRequest) {
                     viewModel.rescanDeviceStorage()
                 }
             }
 
             LaunchedEffect(Unit) {
-                permissionLauncher.launch(permissionsToRequest.toTypedArray())
+                val missingPermissions = permissionsToRequest.filter { perm ->
+                    ContextCompat.checkSelfPermission(this@MainActivity, perm) !=
+                        PackageManager.PERMISSION_GRANTED
+                }
+                if (missingPermissions.isNotEmpty()) {
+                    permissionLauncher.launch(missingPermissions.toTypedArray())
+                }
             }
 
             val playerSettings by viewModel.playerSettings.collectAsStateWithLifecycle()
@@ -131,6 +165,8 @@ class MainActivity : ComponentActivity() {
 
             val themeConfig = remember(
                 playerSettings.uiInterfaceStyle,
+                playerSettings.appThemePreset,
+                playerSettings.activeCustomTheme,
                 playerSettings.themePalette,
                 playerSettings.accentTheme,
                 playerSettings.typographyOption,
@@ -140,10 +176,14 @@ class MainActivity : ComponentActivity() {
                 playerSettings.customButtonHex,
                 playerSettings.customIconHex,
                 playerSettings.glassTransparency,
-                playerSettings.blurIntensity
+                playerSettings.blurIntensity,
+                playerSettings.displayCustomization,
+                playerSettings.iconCustomization
             ) {
                 CustomThemeConfig(
                     uiInterfaceStyle = playerSettings.uiInterfaceStyle,
+                    appThemePreset = playerSettings.appThemePreset,
+                    customStudioTheme = playerSettings.activeCustomTheme,
                     themePalette = playerSettings.themePalette,
                     accent = playerSettings.accentTheme,
                     typographyOption = playerSettings.typographyOption,
@@ -153,22 +193,27 @@ class MainActivity : ComponentActivity() {
                     customButtonHex = playerSettings.customButtonHex,
                     customIconHex = playerSettings.customIconHex,
                     glassTransparency = playerSettings.glassTransparency,
-                    blurIntensity = playerSettings.blurIntensity
+                    blurIntensity = playerSettings.blurIntensity,
+                    displaySettings = playerSettings.displayCustomization,
+                    iconSettings = playerSettings.iconCustomization
                 )
             }
 
             val animMode = playerSettings.animationPerformanceMode
-            val overlayEnter = remember(animMode) {
-                when (animMode) {
+            val allowPlayerTransitions = playerSettings.granularAnimations.playerTransitions
+            val overlayEnter = remember(animMode, allowPlayerTransitions) {
+                if (!allowPlayerTransitions) EnterTransition.None else when (animMode) {
                     AnimationPerformanceMode.FULL -> slideInVertically(initialOffsetY = { it }) + fadeIn()
-                    AnimationPerformanceMode.REDUCED -> fadeIn(animationSpec = tween(120))
+                    AnimationPerformanceMode.REDUCED,
+                    AnimationPerformanceMode.MINIMAL -> fadeIn(animationSpec = tween(110))
                     AnimationPerformanceMode.DISABLED_NON_ESSENTIAL -> EnterTransition.None
                 }
             }
-            val overlayExit = remember(animMode) {
-                when (animMode) {
+            val overlayExit = remember(animMode, allowPlayerTransitions) {
+                if (!allowPlayerTransitions) ExitTransition.None else when (animMode) {
                     AnimationPerformanceMode.FULL -> slideOutVertically(targetOffsetY = { it }) + fadeOut()
-                    AnimationPerformanceMode.REDUCED -> fadeOut(animationSpec = tween(100))
+                    AnimationPerformanceMode.REDUCED,
+                    AnimationPerformanceMode.MINIMAL -> fadeOut(animationSpec = tween(100))
                     AnimationPerformanceMode.DISABLED_NON_ESSENTIAL -> ExitTransition.None
                 }
             }
@@ -198,9 +243,12 @@ class MainActivity : ComponentActivity() {
                     val bgAnimIntensity = when (animMode) {
                         AnimationPerformanceMode.FULL -> if (playerSettings.isAnimationsEnabled) playerSettings.animationIntensity else 0f
                         AnimationPerformanceMode.REDUCED,
+                        AnimationPerformanceMode.MINIMAL,
                         AnimationPerformanceMode.DISABLED_NON_ESSENTIAL -> 0f
                     }
-                    // Retro-Industrial Surface Background
+                    val navLayoutMode = playerSettings.navCustomization.layoutMode
+
+                    // Retro-Industrial / Active Theme Surface Background
                     AnimatedLiquidAuroraBackground(
                         enabled = playerSettings.isGradientBgEnabled,
                         isDark = activeNeo.isDark,
@@ -208,72 +256,164 @@ class MainActivity : ComponentActivity() {
                         animationIntensity = bgAnimIntensity
                     ) {
                         Box(modifier = Modifier.fillMaxSize()) {
-                            // Main Scaffold — insulated from 200ms playback progress ticks
-                            Scaffold(
-                                containerColor = Color.Transparent,
-                                bottomBar = {
-                                    Column {
-                                        MiniPlayerHost(
-                                            viewModel = viewModel,
-                                            accentColor = playerSettings.accentTheme.primary
-                                        )
-                                        SoniqBottomNavBar(
-                                            currentDestination = currentDestination,
-                                            onNavigate = { viewModel.navigateTo(it) },
-                                            accentColor = playerSettings.accentTheme.primary,
-                                            navBarStyle = playerSettings.navBarStyle,
-                                            tabOrder = playerSettings.navTabOrder,
-                                            hiddenTabs = playerSettings.hiddenNavTabs
-                                        )
-                                    }
+                            Row(modifier = Modifier.fillMaxSize()) {
+                                if (navLayoutMode == NavigationLayoutMode.SIDE_RAIL) {
+                                    SoniqSideNavRail(
+                                        currentDestination = currentDestination,
+                                        onNavigate = { viewModel.navigateTo(it) },
+                                        tabOrder = playerSettings.navTabOrder,
+                                        hiddenTabs = playerSettings.hiddenNavTabs,
+                                        navCustomization = playerSettings.navCustomization
+                                    )
                                 }
-                            ) { innerPadding ->
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(innerPadding)
-                                ) {
-                                    val subScreen = activeSubScreen
-                                    val playlist = selectedPlaylist
-                                    when {
-                                        subScreen == SoniqSubScreen.SMART_SCANNER_SETTINGS -> {
-                                            SmartScannerSettingsScreen(
-                                                viewModel = viewModel,
-                                                onBack = { viewModel.closeSubScreen() }
-                                            )
+
+                                // Main Scaffold — insulated from 200ms playback progress ticks
+                                Scaffold(
+                                    modifier = Modifier.weight(1f),
+                                    containerColor = Color.Transparent,
+                                    topBar = {
+                                        if (navLayoutMode == NavigationLayoutMode.TOP_TABS) {
+                                            Box(modifier = Modifier.statusBarsPadding()) {
+                                                SoniqBottomNavBar(
+                                                    currentDestination = currentDestination,
+                                                    onNavigate = { viewModel.navigateTo(it) },
+                                                    accentColor = playerSettings.accentTheme.primary,
+                                                    navBarStyle = playerSettings.navBarStyle,
+                                                    tabOrder = playerSettings.navTabOrder,
+                                                    hiddenTabs = playerSettings.hiddenNavTabs,
+                                                    navCustomization = playerSettings.navCustomization
+                                                )
+                                            }
                                         }
-                                        subScreen == SoniqSubScreen.DUPLICATE_SONGS -> {
-                                            DuplicateSongsScreen(
+                                    },
+                                    bottomBar = {
+                                        Column {
+                                            MiniPlayerHost(
                                                 viewModel = viewModel,
-                                                onBack = { viewModel.closeSubScreen() }
+                                                accentColor = playerSettings.accentTheme.primary,
+                                                playerCustomization = playerSettings.playerCustomization,
+                                                animateExpansion = playerSettings.granularAnimations.miniPlayerExpansionAnimations
                                             )
+                                            if (navLayoutMode != NavigationLayoutMode.TOP_TABS &&
+                                                navLayoutMode != NavigationLayoutMode.SIDE_RAIL
+                                            ) {
+                                                SoniqBottomNavBar(
+                                                    currentDestination = currentDestination,
+                                                    onNavigate = { viewModel.navigateTo(it) },
+                                                    accentColor = playerSettings.accentTheme.primary,
+                                                    navBarStyle = playerSettings.navBarStyle,
+                                                    tabOrder = playerSettings.navTabOrder,
+                                                    hiddenTabs = playerSettings.hiddenNavTabs,
+                                                    navCustomization = playerSettings.navCustomization
+                                                )
+                                            }
                                         }
-                                        subScreen == SoniqSubScreen.EXCLUDED_FILES -> {
-                                            ExcludedFilesScreen(
-                                                viewModel = viewModel,
-                                                onBack = { viewModel.closeSubScreen() }
-                                            )
-                                        }
-                                        subScreen == SoniqSubScreen.SONG_ORDER_MANAGEMENT -> {
-                                            SongOrderManagementScreen(
-                                                viewModel = viewModel,
-                                                onBack = { viewModel.closeSubScreen() }
-                                            )
-                                        }
-                                        playlist != null -> {
-                                            PlaylistDetailScreen(
-                                                playlist = playlist,
-                                                viewModel = viewModel,
-                                                onBack = { viewModel.selectPlaylist(null) }
-                                            )
-                                        }
-                                        else -> {
-                                            when (currentDestination) {
-                                                MainNavDestination.HOME -> HomeScreen(viewModel = viewModel)
-                                                MainNavDestination.LIBRARY -> LibraryScreen(viewModel = viewModel)
-                                                MainNavDestination.SEARCH -> SearchScreen(viewModel = viewModel)
-                                                MainNavDestination.SETTINGS -> SettingsScreen(viewModel = viewModel)
-                                                MainNavDestination.EQUALIZER -> EqualizerScreen(viewModel = viewModel)
+                                    }
+                                ) { innerPadding ->
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(innerPadding)
+                                    ) {
+                                        val saveableStateHolder = rememberSaveableStateHolder()
+                                        val subScreen = activeSubScreen
+                                        val playlist = selectedPlaylist
+                                        when {
+                                            subScreen == SoniqSubScreen.SMART_SCANNER_SETTINGS -> {
+                                                SmartScannerSettingsScreen(
+                                                    viewModel = viewModel,
+                                                    onBack = { viewModel.closeSubScreen() }
+                                                )
+                                            }
+                                            subScreen == SoniqSubScreen.DUPLICATE_SONGS -> {
+                                                DuplicateSongsScreen(
+                                                    viewModel = viewModel,
+                                                    onBack = { viewModel.closeSubScreen() }
+                                                )
+                                            }
+                                            subScreen == SoniqSubScreen.EXCLUDED_FILES -> {
+                                                ExcludedFilesScreen(
+                                                    viewModel = viewModel,
+                                                    onBack = { viewModel.closeSubScreen() }
+                                                )
+                                            }
+                                            subScreen == SoniqSubScreen.SONG_ORDER_MANAGEMENT -> {
+                                                SongOrderManagementScreen(
+                                                    viewModel = viewModel,
+                                                    onBack = { viewModel.closeSubScreen() }
+                                                )
+                                            }
+                                            subScreen == SoniqSubScreen.THEME_STUDIO -> {
+                                                ThemeStudioScreen(
+                                                    viewModel = viewModel,
+                                                    onBack = { viewModel.closeSubScreen() }
+                                                )
+                                            }
+                                            subScreen == SoniqSubScreen.HOME_CUSTOMIZATION -> {
+                                                HomeCustomizationScreen(
+                                                    viewModel = viewModel,
+                                                    onBack = { viewModel.closeSubScreen() }
+                                                )
+                                            }
+                                            subScreen == SoniqSubScreen.PLAYER_CUSTOMIZATION -> {
+                                                PlayerCustomizationScreen(
+                                                    viewModel = viewModel,
+                                                    onBack = { viewModel.closeSubScreen() }
+                                                )
+                                            }
+                                            subScreen == SoniqSubScreen.LYRICS_CUSTOMIZATION -> {
+                                                LyricsCustomizationScreen(
+                                                    viewModel = viewModel,
+                                                    onBack = { viewModel.closeSubScreen() }
+                                                )
+                                            }
+                                            subScreen == SoniqSubScreen.NAV_CUSTOMIZATION -> {
+                                                NavigationCustomizationScreen(
+                                                    viewModel = viewModel,
+                                                    onBack = { viewModel.closeSubScreen() }
+                                                )
+                                            }
+                                            subScreen == SoniqSubScreen.ICONS_PERSONALIZATION -> {
+                                                IconsPersonalizationScreen(
+                                                    viewModel = viewModel,
+                                                    onBack = { viewModel.closeSubScreen() }
+                                                )
+                                            }
+                                            subScreen == SoniqSubScreen.ANIMATIONS_CUSTOMIZATION -> {
+                                                AnimationsCustomizationScreen(
+                                                    viewModel = viewModel,
+                                                    onBack = { viewModel.closeSubScreen() }
+                                                )
+                                            }
+                                            subScreen == SoniqSubScreen.DISPLAY_PERFORMANCE -> {
+                                                DisplayAndPerformanceScreen(
+                                                    viewModel = viewModel,
+                                                    onBack = { viewModel.closeSubScreen() }
+                                                )
+                                            }
+                                            subScreen == SoniqSubScreen.PROFILES_MANAGER -> {
+                                                ProfilesManagerScreen(
+                                                    viewModel = viewModel,
+                                                    onBack = { viewModel.closeSubScreen() }
+                                                )
+                                            }
+                                            playlist != null -> {
+                                                PlaylistDetailScreen(
+                                                    playlist = playlist,
+                                                    viewModel = viewModel,
+                                                    onBack = { viewModel.selectPlaylist(null) }
+                                                )
+                                            }
+                                            else -> {
+                                                saveableStateHolder.SaveableStateProvider(currentDestination.name) {
+                                                    when (currentDestination) {
+                                                        MainNavDestination.HOME -> HomeScreen(viewModel = viewModel)
+                                                        MainNavDestination.LIBRARY -> LibraryScreen(viewModel = viewModel)
+                                                        MainNavDestination.SEARCH -> SearchScreen(viewModel = viewModel)
+                                                        MainNavDestination.SETTINGS -> SettingsScreen(viewModel = viewModel)
+                                                        MainNavDestination.EQUALIZER -> EqualizerScreen(viewModel = viewModel)
+                                                    }
+                                                }
                                             }
                                         }
                                     }
@@ -333,7 +473,9 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun MiniPlayerHost(
     viewModel: SoniqViewModel,
-    accentColor: Color
+    accentColor: Color,
+    playerCustomization: PlayerCustomizationSettings,
+    animateExpansion: Boolean
 ) {
     val nowPlaying by viewModel.nowPlayingMeta.collectAsStateWithLifecycle()
     MiniPlayer(
@@ -343,6 +485,9 @@ private fun MiniPlayerHost(
         onTogglePlayPause = { viewModel.togglePlayPause() },
         onNextTrack = { viewModel.playNextTrack() },
         onToggleFavorite = { viewModel.toggleFavorite(it) },
-        accentColor = accentColor
+        accentColor = accentColor,
+        playerCustomization = playerCustomization,
+        animateExpansion = animateExpansion
     )
 }
+

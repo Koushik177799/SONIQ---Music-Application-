@@ -356,7 +356,7 @@ class MusicPlaybackService : MediaSessionService() {
             val session = MediaSession.Builder(this, wrappedPlayer)
                 .setId("soniq_media3_session")
                 .setSessionActivity(openPendingIntent)
-                .setBitmapLoader(SoniqBitmapLoader(this))
+                .setBitmapLoader(SoniqBitmapLoader(applicationContext, serviceScope))
                 .setCallback(object : MediaSession.Callback {
                     override fun onConnect(
                         session: MediaSession,
@@ -548,7 +548,9 @@ class MusicPlaybackService : MediaSessionService() {
             }
 
             val trackKey = "${track.id}|${track.coverUrl}"
-            val shareableArtworkUri = resolveShareableArtworkUri(track.coverUrl)
+            // Never perform synchronous File.exists() disk I/O on Main Thread; reuse cached URI
+            // when same track or let loadAndAttachArtworkAsync resolve it on Dispatchers.IO.
+            val shareableArtworkUri = if (lastLoadedArtworkTrackKey == trackKey) cachedShareableArtworkUri else null
             val cachedBytes = if (lastLoadedArtworkTrackKey == trackKey) cachedArtworkBytes else null
 
             val metadata = buildMedia3Metadata(
@@ -1048,19 +1050,33 @@ class MusicPlaybackService : MediaSessionService() {
     }
 
     /**
-     * Thread-safe Media3 BitmapLoader ensuring artworkData and FileProvider/local artwork URIs
-     * always decode into high-res Bitmaps for notifications, lock screens, and OEM capsules.
+     * Thread-safe Media3 BitmapLoader reusing the service's supervised scope and applicationContext
+     * (preventing Service leaks and unmanaged CoroutineScope allocations) with 512px downsampling.
      */
-    private class SoniqBitmapLoader(private val appContext: Context) : BitmapLoader {
+    private class SoniqBitmapLoader(
+        private val appContext: Context,
+        private val scope: CoroutineScope
+    ) : BitmapLoader {
         override fun supportsMimeType(mimeType: String): Boolean {
             return mimeType.startsWith("image/", ignoreCase = true)
         }
 
         override fun decodeBitmap(data: ByteArray): ListenableFuture<Bitmap> {
             val future = SettableFuture.create<Bitmap>()
-            CoroutineScope(Dispatchers.IO).launch {
+            scope.launch(Dispatchers.IO) {
                 try {
-                    val bmp = BitmapFactory.decodeByteArray(data, 0, data.size)
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
+                    var inSample = 1
+                    val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+                    while (maxDim / inSample > 512) {
+                        inSample *= 2
+                    }
+                    val opts = BitmapFactory.Options().apply {
+                        inSampleSize = inSample
+                        inPreferredConfig = Bitmap.Config.RGB_565
+                    }
+                    val bmp = BitmapFactory.decodeByteArray(data, 0, data.size, opts)
                     if (bmp != null) {
                         future.set(bmp)
                     } else {
@@ -1075,7 +1091,7 @@ class MusicPlaybackService : MediaSessionService() {
 
         override fun loadBitmap(uri: Uri): ListenableFuture<Bitmap> {
             val future = SettableFuture.create<Bitmap>()
-            CoroutineScope(Dispatchers.IO).launch {
+            scope.launch(Dispatchers.IO) {
                 try {
                     val bmp = AlbumArtworkManager.loadArtworkBitmap(appContext, uri.toString(), targetSize = 512)
                     if (bmp != null) {

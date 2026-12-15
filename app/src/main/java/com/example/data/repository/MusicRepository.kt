@@ -11,6 +11,7 @@ import android.os.Build
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import androidx.room.Room
+import androidx.room.withTransaction
 import com.example.data.audio.AlbumArtworkManager
 import com.example.data.audio.AudioScanCandidate
 import com.example.data.audio.DuplicateDetectionEngine
@@ -92,11 +93,11 @@ class MusicRepository(private val context: Context) {
         }
     }
 
-    // Tracks Flows
-    fun getAllTracks(): Flow<List<Track>> = trackDao.getAllTracks()
-    fun getFavoriteTracks(): Flow<List<Track>> = trackDao.getFavoriteTracks()
-    fun getDownloadedTracks(): Flow<List<Track>> = trackDao.getDownloadedTracks()
-    fun searchTracks(query: String): Flow<List<Track>> = trackDao.searchTracks(query)
+    // Tracks Flows (deduplicated to avoid redundant downstream recomputations)
+    fun getAllTracks(): Flow<List<Track>> = trackDao.getAllTracks().distinctUntilChanged()
+    fun getFavoriteTracks(): Flow<List<Track>> = trackDao.getFavoriteTracks().distinctUntilChanged()
+    fun getDownloadedTracks(): Flow<List<Track>> = trackDao.getDownloadedTracks().distinctUntilChanged()
+    fun searchTracks(query: String): Flow<List<Track>> = trackDao.searchTracks(query).distinctUntilChanged()
 
     // Smart Scanner & Duplicate Flows
     fun getAllExcludedAudio(): Flow<List<ExcludedAudioEntity>> = excludedAudioDao.getAllExcludedAudio()
@@ -140,11 +141,12 @@ class MusicRepository(private val context: Context) {
     }
 
     suspend fun recordListening(trackId: String) = withContext(Dispatchers.IO) {
-        trackDao.incrementPlayCount(trackId)
+        // Only write to listening_history so playing a track NEVER invalidates Room's `tracks` table
+        // (avoids triggering full-library re-query, re-sort, album/artist re-grouping & search index rebuilds).
         historyDao.insertHistory(ListeningHistoryItem(trackId = trackId))
     }
 
-    fun getRecentHistory(): Flow<List<ListeningHistoryItem>> = historyDao.getRecentHistory()
+    fun getRecentHistory(): Flow<List<ListeningHistoryItem>> = historyDao.getRecentHistory().distinctUntilChanged()
 
     // Library Groupings (computed off the Main thread with zero-allocation case-insensitive sorting)
     fun getLocalAlbums(): Flow<List<LocalAlbum>> = getAllTracks().map { tracks ->
@@ -208,7 +210,7 @@ class MusicRepository(private val context: Context) {
     }.flowOn(Dispatchers.Default).distinctUntilChanged()
 
     // Playlists
-    fun getAllPlaylists(): Flow<List<Playlist>> = playlistDao.getAllPlaylists()
+    fun getAllPlaylists(): Flow<List<Playlist>> = playlistDao.getAllPlaylists().distinctUntilChanged()
 
     suspend fun createPlaylist(name: String, description: String = "", coverUrl: String = "") = withContext(Dispatchers.IO) {
         val newPl = Playlist(
@@ -450,7 +452,7 @@ class MusicRepository(private val context: Context) {
                     val folderName = parentFile?.name
                         ?: relPath.trim('/').substringAfterLast('/', "Internal Storage")
 
-                    if (totalFilesScanned % 5 == 0 || totalFilesScanned == totalCount) {
+                    if (totalFilesScanned % 25 == 0 || totalFilesScanned == totalCount) {
                         onProgress(
                             ScanProgressState(
                                 isScanning = true,
@@ -581,7 +583,11 @@ class MusicRepository(private val context: Context) {
                         )
                     }
 
-                    val finalLyrics = if (!existing?.lyrics.isNullOrBlank()) {
+                    // Reuse cached lyrics (even empty) when file size is unchanged so scans never
+                    // re-open MediaMetadataRetriever for every track without embedded lyrics.
+                    val finalLyrics = if (existing != null && existing.fileSizeBytes == size) {
+                        existing.lyrics
+                    } else if (!existing?.lyrics.isNullOrBlank()) {
                         existing!!.lyrics
                     } else {
                         LocalLyricsParser.findCompanionLrcFile(path)
@@ -761,25 +767,28 @@ class MusicRepository(private val context: Context) {
 
         val dedupedExcluded = excludedItems.distinctBy { it.id }
 
-        // Synchronize Room database cleanly (update/insert active tracks & remove excluded/missing IDs)
+        // Synchronize Room database inside ONE atomic transaction so InvalidationTracker
+        // fires ONCE at completion instead of 40+ times mid-scan.
         SoniqPerformanceMonitor.measureDbQuery {
             val finalIds = finalLibraryTracks.mapTo(HashSet(finalLibraryTracks.size)) { it.id }
             val staleIds = existingTracksMap.keys.filter { it !in finalIds }
-            if (staleIds.isNotEmpty()) {
-                staleIds.chunked(400).forEach { batch ->
-                    trackDao.deleteTracksByIds(batch)
+            db.withTransaction {
+                if (staleIds.isNotEmpty()) {
+                    staleIds.chunked(400).forEach { batch ->
+                        trackDao.deleteTracksByIds(batch)
+                    }
                 }
-            }
-            if (finalLibraryTracks.isNotEmpty()) {
-                finalLibraryTracks.chunked(250).forEach { batch ->
-                    trackDao.insertTracks(batch)
+                if (finalLibraryTracks.isNotEmpty()) {
+                    finalLibraryTracks.chunked(250).forEach { batch ->
+                        trackDao.insertTracks(batch)
+                    }
                 }
-            }
 
-            excludedAudioDao.clearAll()
-            if (dedupedExcluded.isNotEmpty()) {
-                dedupedExcluded.chunked(250).forEach { batch ->
-                    excludedAudioDao.insertExcludedAudio(batch)
+                excludedAudioDao.clearAll()
+                if (dedupedExcluded.isNotEmpty()) {
+                    dedupedExcluded.chunked(250).forEach { batch ->
+                        excludedAudioDao.insertExcludedAudio(batch)
+                    }
                 }
             }
         }

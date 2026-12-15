@@ -1,0 +1,36 @@
+# ART Baseline Profile for SONIQ Music Player
+# Pre-compiles hot startup, LazyColumn scrolling, artwork decoding, audio playback,
+# Room database queries, and display refresh rate paths on Android devices.
+
+HSPLcom/example/SoniqApplication;
+HSPLcom/example/MainActivity;
+HSPLcom/example/MainActivity$onCreate$1;
+HSPLcom/example/ui/viewmodel/SoniqViewModel;
+HSPLcom/example/ui/viewmodel/NowPlayingMeta;
+HSPLcom/example/ui/viewmodel/SearchResultsSnapshot;
+HSPLcom/example/ui/theme/ThemeKt;
+HSPLcom/example/ui/theme/SoniqThemeEngine;
+HSPLcom/example/ui/theme/NeoBrutalColors;
+HSPLcom/example/ui/theme/CustomThemeConfig;
+HSPLcom/example/ui/components/NeoBrutalComponentsKt;
+HSPLcom/example/ui/components/LiquidGlassKt;
+HSPLcom/example/ui/components/ArtworkComponentsKt;
+HSPLcom/example/ui/components/SoniqFallbackPainter;
+HSPLcom/example/ui/components/TrackItemRowKt;
+HSPLcom/example/ui/components/MiniPlayerKt;
+HSPLcom/example/ui/components/BottomNavBarKt;
+HSPLcom/example/ui/screens/home/HomeScreenKt;
+HSPLcom/example/ui/screens/library/LibraryScreenKt;
+HSPLcom/example/ui/screens/search/SearchScreenKt;
+HSPLcom/example/ui/screens/settings/SettingsScreenKt;
+HSPLcom/example/data/audio/AudioEngine;
+HSPLcom/example/data/audio/PlaybackState;
+HSPLcom/example/data/audio/TrackSorter;
+HSPLcom/example/data/audio/DuplicateDetectionEngine;
+HSPLcom/example/data/audio/AlbumArtworkManager;
+HSPLcom/example/data/repository/MusicRepository;
+HSPLcom/example/data/service/MusicPlaybackService;
+HSPLcom/example/data/model/Track;
+HSPLcom/example/data/model/PlayerSettings;
+HSPLcom/example/util/DisplayRefreshRateManager;
+HSPLcom/example/util/SoniqPerformanceMonitor;
