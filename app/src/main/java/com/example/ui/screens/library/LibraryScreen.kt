@@ -94,15 +94,15 @@ import com.example.data.model.Playlist
 import com.example.data.model.Track
 import com.example.data.model.UserOverrideDecision
 import com.example.ui.components.AddToPlaylistDialog
+import com.example.ui.components.FastTrackItemRow
 import com.example.ui.components.ManualArtworkEditorDialog
 import com.example.ui.components.NeoBrutalCard
 import com.example.ui.components.NeoBrutalFilterChip
 import com.example.ui.components.NeoBrutalIconButton
 import com.example.ui.components.NeoBrutalPillBadge
-import com.example.ui.components.SoniqArtworkImage
-import com.example.ui.components.TrackItemRow
+import com.example.ui.components.SoniqTrackThumbnail
+import com.example.ui.components.TrackRowActions
 import com.example.ui.theme.neoBrutal
-import com.example.ui.viewmodel.NowPlayingMeta
 import com.example.ui.viewmodel.SoniqSubScreen
 import com.example.ui.viewmodel.SoniqViewModel
 
@@ -132,7 +132,8 @@ fun LibraryScreen(
     modifier: Modifier = Modifier
 ) {
     val neo = MaterialTheme.neoBrutal
-    val nowPlaying by viewModel.nowPlayingMeta.collectAsStateWithLifecycle()
+    val librarySortIndex by viewModel.librarySortIndex.collectAsStateWithLifecycle()
+    val sortAscending by viewModel.librarySortAscending.collectAsStateWithLifecycle()
 
     var activeSection by remember { mutableStateOf(LibraryBrowseSection.PLAYLISTS) }
     var drilledAlbum by remember { mutableStateOf<LocalAlbum?>(null) }
@@ -140,8 +141,6 @@ fun LibraryScreen(
     var drilledFolder by remember { mutableStateOf<LocalFolder?>(null) }
 
     var showQualityFilterBar by remember { mutableStateOf(false) }
-    var sortOption by remember { mutableStateOf(SortOption.TITLE) }
-    var sortAscending by remember { mutableStateOf(true) }
     var showSortMenu by remember { mutableStateOf(false) }
 
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
@@ -241,7 +240,7 @@ fun LibraryScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (activeSection == LibraryBrowseSection.ALL_SONGS) {
                     NeoBrutalIconButton(
-                        onClick = { sortAscending = !sortAscending },
+                        onClick = { viewModel.toggleLibrarySortDirection() },
                         backgroundColor = neo.card,
                         size = 48.dp,
                         cornerRadius = 5.dp,
@@ -275,15 +274,21 @@ fun LibraryScreen(
                                 onDismissRequest = { showSortMenu = false },
                                 modifier = Modifier.background(neo.card)
                             ) {
-                                SortOption.entries.forEach { option ->
+                                SortOption.entries.forEachIndexed { idx, option ->
                                     DropdownMenuItem(
-                                        text = { Text(option.displayName, fontWeight = FontWeight.SemiBold, color = neo.textPrimary) },
+                                        text = {
+                                            Text(
+                                                text = if (librarySortIndex == idx) "✓ ${option.displayName}" else option.displayName,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = neo.textPrimary
+                                            )
+                                        },
                                         onClick = {
-                                            sortOption = option
-                                            sortAscending = when (option) {
+                                            val defaultAsc = when (option) {
                                                 SortOption.DURATION, SortOption.DATE_ADDED -> false
                                                 else -> true
                                             }
+                                            viewModel.setLibrarySort(idx, defaultAsc)
                                             showSortMenu = false
                                         }
                                     )
@@ -350,7 +355,6 @@ fun LibraryScreen(
                     coverUrl = album.coverUrl,
                     tracks = albumTracks,
                     viewModel = viewModel,
-                    nowPlaying = nowPlaying,
                     onEditArtwork = { editingArtworkTrack = it },
                     onAddToPlaylist = { addToPlaylistTrack = it }
                 )
@@ -368,7 +372,6 @@ fun LibraryScreen(
                     coverUrl = artist.coverUrl,
                     tracks = artistTracks,
                     viewModel = viewModel,
-                    nowPlaying = nowPlaying,
                     onEditArtwork = { editingArtworkTrack = it },
                     onAddToPlaylist = { addToPlaylistTrack = it }
                 )
@@ -386,7 +389,6 @@ fun LibraryScreen(
                     coverUrl = folderTracks.firstOrNull()?.coverUrl ?: "",
                     tracks = folderTracks,
                     viewModel = viewModel,
-                    nowPlaying = nowPlaying,
                     onEditArtwork = { editingArtworkTrack = it },
                     onAddToPlaylist = { addToPlaylistTrack = it }
                 )
@@ -394,6 +396,7 @@ fun LibraryScreen(
 
             activeSection == LibraryBrowseSection.PLAYLISTS -> {
                 val allTracks by viewModel.allTracks.collectAsStateWithLifecycle()
+                val trackByIdMap by viewModel.trackByIdMap.collectAsStateWithLifecycle()
                 val latestScanReport by viewModel.latestScanReport.collectAsStateWithLifecycle()
                 val excludedFiles by viewModel.excludedAudioFiles.collectAsStateWithLifecycle()
                 val favorites by viewModel.favoriteTracks.collectAsStateWithLifecycle()
@@ -443,14 +446,11 @@ fun LibraryScreen(
                                         .padding(start = 10.dp, end = 10.dp, top = 24.dp, bottom = 10.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    val trackCoverById = remember(allTracks) {
-                                        allTracks.associate { it.id to it.coverUrl }
-                                    }
                                     displayPlaylists.forEach { playlist ->
-                                        val (trackCount, firstCover) = remember(playlist.id, playlist.coverUrl, playlist.trackIdsJson, trackCoverById) {
+                                        val (trackCount, firstCover) = remember(playlist.id, playlist.coverUrl, playlist.trackIdsJson, trackByIdMap) {
                                             val ids = viewModel.repository.parseTrackIds(playlist.trackIdsJson)
                                             val cover = playlist.coverUrl.ifBlank {
-                                                ids.firstOrNull()?.let { trackCoverById[it] } ?: ""
+                                                ids.firstOrNull()?.let { trackByIdMap[it]?.coverUrl } ?: ""
                                             }
                                             ids.size to cover
                                         }
@@ -607,7 +607,8 @@ fun LibraryScreen(
             }
 
             activeSection == LibraryBrowseSection.ALL_SONGS -> {
-                val filteredAllTracks by viewModel.filteredAllTracks.collectAsStateWithLifecycle()
+                // Pre-sorted off the Main thread on Dispatchers.Default in SoniqViewModel
+                val sortedTracks by viewModel.sortedLibraryAllTracks.collectAsStateWithLifecycle()
                 val qualityFilter by viewModel.libraryQualityFilter.collectAsStateWithLifecycle()
                 Column(modifier = Modifier.fillMaxSize()) {
                     Row(
@@ -618,7 +619,7 @@ fun LibraryScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         NeoBrutalFilterChip(
-                            label = if (qualityFilter.isActive) "Filtered (${filteredAllTracks.size})" else "Quality Filter",
+                            label = if (qualityFilter.isActive) "Filtered (${sortedTracks.size})" else "Quality Filter",
                             isSelected = showQualityFilterBar || qualityFilter.isActive,
                             selectedBackgroundColor = neo.buttonBg,
                             selectedTextColor = neo.onButtonBg,
@@ -631,8 +632,8 @@ fun LibraryScreen(
                             selectedBackgroundColor = neo.yellow,
                             selectedTextColor = neo.onYellow,
                             onClick = {
-                                if (filteredAllTracks.isNotEmpty()) {
-                                    viewModel.playTrackList(filteredAllTracks.shuffled())
+                                if (sortedTracks.isNotEmpty()) {
+                                    viewModel.playTrackList(sortedTracks.shuffled())
                                 }
                             }
                         )
@@ -726,19 +727,9 @@ fun LibraryScreen(
                         }
                     }
 
-                    val sortedTracks = remember(filteredAllTracks, sortOption, sortAscending) {
-                        val base = when (sortOption) {
-                            SortOption.TITLE -> filteredAllTracks.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
-                            SortOption.ARTIST -> filteredAllTracks.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.artist })
-                            SortOption.DURATION -> filteredAllTracks.sortedBy { it.durationMs }
-                            SortOption.DATE_ADDED -> filteredAllTracks.sortedBy { it.dateAdded }
-                        }
-                        if (sortAscending) base else base.reversed()
-                    }
                     TrackListTab(
                         tracks = sortedTracks,
                         viewModel = viewModel,
-                        nowPlaying = nowPlaying,
                         onEditArtwork = { editingArtworkTrack = it },
                         onAddToPlaylist = { addToPlaylistTrack = it }
                     )
@@ -750,7 +741,6 @@ fun LibraryScreen(
                 TrackListTab(
                     tracks = recentlyPlayedTracks,
                     viewModel = viewModel,
-                    nowPlaying = nowPlaying,
                     onEditArtwork = { editingArtworkTrack = it },
                     onAddToPlaylist = { addToPlaylistTrack = it }
                 )
@@ -787,7 +777,6 @@ fun LibraryScreen(
                 TrackListTab(
                     tracks = favorites,
                     viewModel = viewModel,
-                    nowPlaying = nowPlaying,
                     onEditArtwork = { editingArtworkTrack = it },
                     onAddToPlaylist = { addToPlaylistTrack = it }
                 )
@@ -797,7 +786,6 @@ fun LibraryScreen(
                 TrackListTab(
                     tracks = downloadedTracks,
                     viewModel = viewModel,
-                    nowPlaying = nowPlaying,
                     onEditArtwork = { editingArtworkTrack = it },
                     onAddToPlaylist = { addToPlaylistTrack = it }
                 )
@@ -908,11 +896,24 @@ private fun DrillDownTrackList(
     coverUrl: String,
     tracks: List<Track>,
     viewModel: SoniqViewModel,
-    nowPlaying: NowPlayingMeta,
     onEditArtwork: (Track) -> Unit,
     onAddToPlaylist: (Track) -> Unit
 ) {
     val neo = MaterialTheme.neoBrutal
+    val rowActions = remember(tracks, viewModel, onEditArtwork, onAddToPlaylist) {
+        TrackRowActions(
+            onPlayTrack = { _, idx -> viewModel.playTrackList(tracks, idx) },
+            onToggleFavorite = { viewModel.toggleFavorite(it) },
+            onAddToQueue = { viewModel.addToQueue(it) },
+            onPlayNext = { viewModel.playNext(it) },
+            onAddToPlaylist = onAddToPlaylist,
+            onDownload = { viewModel.downloadTrack(it) },
+            onRemoveDownload = { viewModel.removeDownload(it.id) },
+            onEditArtwork = onEditArtwork,
+            onMarkAsRingtone = { viewModel.markTrackClassification(it, UserOverrideDecision.MARK_RINGTONE) },
+            onExcludeFromLibrary = { viewModel.markTrackClassification(it, UserOverrideDecision.EXCLUDE_MANUAL) }
+        )
+    }
     LazyColumn(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 180.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -928,19 +929,14 @@ private fun DrillDownTrackList(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(64.dp)
-                                .clip(RoundedCornerShape(4.dp))
-                                .border(2.dp, neo.border, RoundedCornerShape(4.dp))
-                        ) {
-                            SoniqArtworkImage(
-                                model = coverUrl,
-                                contentDescription = title,
-                                shape = RoundedCornerShape(4.dp),
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
+                        SoniqTrackThumbnail(
+                            coverUrl = coverUrl,
+                            contentDescription = title,
+                            sizeDp = 64.dp,
+                            borderColor = neo.border,
+                            borderWidth = 2.dp,
+                            targetSizePx = 192
+                        )
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
@@ -1027,29 +1023,35 @@ private fun DrillDownTrackList(
                 key = { _, t -> t.id },
                 contentType = { _, _ -> "track_row" }
             ) { idx, track ->
-                val isCurrent = nowPlaying.currentTrack?.id == track.id
-                TrackItemRow(
+                LibraryTrackRowSlot(
                     track = track,
-                    isCurrentTrack = isCurrent,
-                    isPlaying = isCurrent && nowPlaying.isPlaying,
-                    onClick = { viewModel.playTrackList(tracks, idx) },
-                    onToggleFavorite = { viewModel.toggleFavorite(track) },
-                    onAddToQueue = { viewModel.addToQueue(track) },
-                    onPlayNext = { viewModel.playNext(track) },
-                    onAddToPlaylist = { onAddToPlaylist(track) },
-                    onDownload = { viewModel.downloadTrack(track) },
-                    onRemoveDownload = { viewModel.removeDownload(track.id) },
-                    onEditArtwork = onEditArtwork,
-                    onMarkAsRingtone = {
-                        viewModel.markTrackClassification(it, UserOverrideDecision.MARK_RINGTONE)
-                    },
-                    onExcludeFromLibrary = {
-                        viewModel.markTrackClassification(it, UserOverrideDecision.EXCLUDE_MANUAL)
-                    }
+                    index = idx,
+                    tracks = tracks,
+                    viewModel = viewModel,
+                    actions = rowActions
                 )
             }
         }
     }
+}
+
+@Composable
+private fun LibraryTrackRowSlot(
+    track: Track,
+    index: Int,
+    tracks: List<Track>,
+    viewModel: SoniqViewModel,
+    actions: TrackRowActions
+) {
+    val nowPlaying by viewModel.nowPlayingMeta.collectAsStateWithLifecycle()
+    val isCurrent = nowPlaying.currentTrack?.id == track.id
+    FastTrackItemRow(
+        track = track,
+        index = index,
+        isCurrentTrack = isCurrent,
+        isPlaying = isCurrent && nowPlaying.isPlaying,
+        actions = actions
+    )
 }
 
 @Composable
@@ -1092,19 +1094,14 @@ private fun NeoBrutalPlaylistRow(
                     )
                 }
             } else {
-                Box(
-                    modifier = Modifier
-                        .size(52.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .border(2.dp, neo.border, RoundedCornerShape(4.dp))
-                ) {
-                    SoniqArtworkImage(
-                        model = coverUrl,
-                        contentDescription = title,
-                        shape = RoundedCornerShape(4.dp),
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
+                SoniqTrackThumbnail(
+                    coverUrl = coverUrl,
+                    contentDescription = title,
+                    sizeDp = 52.dp,
+                    borderColor = neo.border,
+                    borderWidth = 2.dp,
+                    targetSizePx = 128
+                )
             }
 
             Spacer(modifier = Modifier.width(14.dp))
@@ -1135,13 +1132,26 @@ private fun NeoBrutalPlaylistRow(
 private fun TrackListTab(
     tracks: List<Track>,
     viewModel: SoniqViewModel,
-    nowPlaying: NowPlayingMeta,
     onEditArtwork: (Track) -> Unit,
     onAddToPlaylist: (Track) -> Unit
 ) {
     if (tracks.isEmpty()) {
         EmptyTabPrompt("No tracks in this view")
     } else {
+        val rowActions = remember(tracks, viewModel, onEditArtwork, onAddToPlaylist) {
+            TrackRowActions(
+                onPlayTrack = { _, idx -> viewModel.playTrackList(tracks, idx) },
+                onToggleFavorite = { viewModel.toggleFavorite(it) },
+                onAddToQueue = { viewModel.addToQueue(it) },
+                onPlayNext = { viewModel.playNext(it) },
+                onAddToPlaylist = onAddToPlaylist,
+                onDownload = { viewModel.downloadTrack(it) },
+                onRemoveDownload = { viewModel.removeDownload(it.id) },
+                onEditArtwork = onEditArtwork,
+                onMarkAsRingtone = { viewModel.markTrackClassification(it, UserOverrideDecision.MARK_RINGTONE) },
+                onExcludeFromLibrary = { viewModel.markTrackClassification(it, UserOverrideDecision.EXCLUDE_MANUAL) }
+            )
+        }
         LazyColumn(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 180.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -1152,25 +1162,12 @@ private fun TrackListTab(
                 key = { _, t -> t.id },
                 contentType = { _, _ -> "track_row" }
             ) { idx, track ->
-                val isCurrent = nowPlaying.currentTrack?.id == track.id
-                TrackItemRow(
+                LibraryTrackRowSlot(
                     track = track,
-                    isCurrentTrack = isCurrent,
-                    isPlaying = isCurrent && nowPlaying.isPlaying,
-                    onClick = { viewModel.playTrackList(tracks, idx) },
-                    onToggleFavorite = { viewModel.toggleFavorite(track) },
-                    onAddToQueue = { viewModel.addToQueue(track) },
-                    onPlayNext = { viewModel.playNext(track) },
-                    onAddToPlaylist = { onAddToPlaylist(track) },
-                    onDownload = { viewModel.downloadTrack(track) },
-                    onRemoveDownload = { viewModel.removeDownload(track.id) },
-                    onEditArtwork = onEditArtwork,
-                    onMarkAsRingtone = {
-                        viewModel.markTrackClassification(it, UserOverrideDecision.MARK_RINGTONE)
-                    },
-                    onExcludeFromLibrary = {
-                        viewModel.markTrackClassification(it, UserOverrideDecision.EXCLUDE_MANUAL)
-                    }
+                    index = idx,
+                    tracks = tracks,
+                    viewModel = viewModel,
+                    actions = rowActions
                 )
             }
         }
@@ -1204,21 +1201,15 @@ private fun AlbumsGridTab(
                     onClick = { onSelectAlbum(album) }
                 ) {
                     Column(modifier = Modifier.padding(10.dp)) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(136.dp)
-                                .clip(RoundedCornerShape(4.dp))
-                                .border(1.8.dp, neo.border, RoundedCornerShape(4.dp))
-                        ) {
-                            SoniqArtworkImage(
-                                model = album.coverUrl,
-                                contentDescription = album.title,
-                                shape = RoundedCornerShape(4.dp),
-                                targetSizePx = 320,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
+                        SoniqTrackThumbnail(
+                            coverUrl = album.coverUrl,
+                            contentDescription = album.title,
+                            sizeDp = 136.dp,
+                            borderColor = neo.border,
+                            borderWidth = 1.8.dp,
+                            targetSizePx = 280,
+                            modifier = Modifier.fillMaxWidth().height(136.dp)
+                        )
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
                             text = album.title,
@@ -1273,23 +1264,24 @@ private fun ArtistsGridTab(
                             .padding(14.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(74.dp)
-                                .clip(RoundedCornerShape(5.dp))
-                                .background(neo.yellow)
-                                .border(2.dp, neo.border, RoundedCornerShape(5.dp)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (artist.coverUrl.isNotBlank()) {
-                                SoniqArtworkImage(
-                                    model = artist.coverUrl,
-                                    contentDescription = artist.name,
-                                    shape = RoundedCornerShape(5.dp),
-                                    targetSizePx = 200,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            } else {
+                        if (artist.coverUrl.isNotBlank()) {
+                            SoniqTrackThumbnail(
+                                coverUrl = artist.coverUrl,
+                                contentDescription = artist.name,
+                                sizeDp = 74.dp,
+                                borderColor = neo.border,
+                                borderWidth = 2.dp,
+                                targetSizePx = 192
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .size(74.dp)
+                                    .clip(RoundedCornerShape(5.dp))
+                                    .background(neo.yellow)
+                                    .border(2.dp, neo.border, RoundedCornerShape(5.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
                                 Text(
                                     text = artist.name.take(1).uppercase(),
                                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Black),

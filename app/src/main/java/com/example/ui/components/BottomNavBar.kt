@@ -57,6 +57,7 @@ import com.example.data.model.NavigationBarStyle
 import com.example.data.model.NavigationCustomizationSettings
 import com.example.data.model.NavigationLayoutMode
 import com.example.ui.theme.SoniqThemeEngine
+import com.example.ui.theme.fontStudio
 import com.example.ui.theme.neoBrutal
 import com.example.ui.viewmodel.MainNavDestination
 
@@ -161,10 +162,12 @@ fun SoniqBottomNavBar(
     isTopMode: Boolean = false
 ) {
     val neo = MaterialTheme.neoBrutal
+    val fontStudio = MaterialTheme.fontStudio
     val visibleItems = rememberVisibleNavItems(tabOrder, hiddenTabs, navCustomization)
 
-    val barBg = remember(navCustomization.navBarBgHex, neo.card) {
-        SoniqThemeEngine.parseHexColorOrNull(navCustomization.navBarBgHex) ?: neo.card
+    val defaultNavBg = if (neo.navBarBg != Color.Unspecified) neo.navBarBg else neo.card
+    val barBg = remember(navCustomization.navBarBgHex, defaultNavBg) {
+        SoniqThemeEngine.parseHexColorOrNull(navCustomization.navBarBgHex) ?: defaultNavBg
     }
     val selectedTabBg = remember(navCustomization.selectedTabBgHex, neo.selectedTabBg) {
         SoniqThemeEngine.parseHexColorOrNull(navCustomization.selectedTabBgHex) ?: neo.selectedTabBg
@@ -258,7 +261,7 @@ fun SoniqBottomNavBar(
                                     Spacer(modifier = Modifier.width(5.dp))
                                     Text(
                                         text = item.activePillLabel,
-                                        style = MaterialTheme.typography.labelMedium.copy(
+                                        style = fontStudio.navLabelStyle.copy(
                                             fontWeight = FontWeight.ExtraBold,
                                             fontSize = 11.5.sp,
                                             letterSpacing = 0.6.sp
@@ -303,7 +306,7 @@ fun SoniqBottomNavBar(
                                 } else if (!isMinimal && navCustomization.showLabels) {
                                     Text(
                                         text = item.title.uppercase(),
-                                        style = MaterialTheme.typography.labelSmall.copy(
+                                        style = fontStudio.navLabelStyle.copy(
                                             fontSize = 9.sp,
                                             fontWeight = FontWeight.Bold,
                                             letterSpacing = 0.3.sp
@@ -334,9 +337,11 @@ fun SoniqSideNavRail(
     modifier: Modifier = Modifier
 ) {
     val neo = MaterialTheme.neoBrutal
+    val fontStudio = MaterialTheme.fontStudio
     val visibleItems = rememberVisibleNavItems(tabOrder, hiddenTabs, navCustomization)
-    val barBg = remember(navCustomization.navBarBgHex, neo.card) {
-        SoniqThemeEngine.parseHexColorOrNull(navCustomization.navBarBgHex) ?: neo.card
+    val defaultNavBg = if (neo.navBarBg != Color.Unspecified) neo.navBarBg else neo.card
+    val barBg = remember(navCustomization.navBarBgHex, defaultNavBg) {
+        SoniqThemeEngine.parseHexColorOrNull(navCustomization.navBarBgHex) ?: defaultNavBg
     }
     val selectedTabBg = remember(navCustomization.selectedTabBgHex, neo.selectedTabBg) {
         SoniqThemeEngine.parseHexColorOrNull(navCustomization.selectedTabBgHex) ?: neo.selectedTabBg
@@ -385,7 +390,7 @@ fun SoniqSideNavRail(
                     if (navCustomization.showLabels) {
                         Text(
                             text = item.title.take(5).uppercase(),
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, fontWeight = FontWeight.ExtraBold),
+                            style = fontStudio.navLabelStyle.copy(fontSize = 8.sp, fontWeight = FontWeight.ExtraBold),
                             color = if (isSelected) selectedIconTint else neo.textSecondary,
                             maxLines = 1
                         )

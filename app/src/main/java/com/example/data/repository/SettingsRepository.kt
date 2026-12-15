@@ -11,6 +11,8 @@ import com.example.data.model.CustomThemeStudioData
 import com.example.data.model.CustomizationProfile
 import com.example.data.model.DisplayCustomizationSettings
 import com.example.data.model.EqualizerBandsMode
+import com.example.data.model.FontStudioSettings
+import com.example.data.model.FontWeightPreset
 import com.example.data.model.FullPlayerLayoutStyle
 import com.example.data.model.GranularAnimationSettings
 import com.example.data.model.HomeCustomizationSettings
@@ -43,6 +45,7 @@ import com.example.data.model.ProgressBarStyle
 import com.example.data.model.RefreshRateOption
 import com.example.data.model.SmartScannerSettings
 import com.example.data.model.SongCardStyle
+import com.example.data.model.SoniqFontFamily
 import com.example.data.model.UiInterfaceStyle
 import com.example.data.model.VisualizerType
 import com.example.ui.theme.AccentColorTheme
@@ -131,6 +134,7 @@ class SettingsRepository(context: Context) {
             sliderHex = obj.optString("sliderHex", d.sliderHex),
             progressBarHex = obj.optString("progressBarHex", d.progressBarHex),
             selectedTabHex = obj.optString("selectedTabHex", d.selectedTabHex),
+            navBarHex = obj.optString("navBarHex", d.navBarHex),
             cornerRadiusDp = obj.optDouble("cornerRadiusDp", d.cornerRadiusDp.toDouble()).toFloat().coerceIn(0f, 24f),
             borderWidthDp = obj.optDouble("borderWidthDp", d.borderWidthDp.toDouble()).toFloat().coerceIn(0f, 3.5f),
             shadowOffsetDp = obj.optDouble("shadowOffsetDp", d.shadowOffsetDp.toDouble()).toFloat().coerceIn(0f, 5f)
@@ -153,6 +157,7 @@ class SettingsRepository(context: Context) {
         put("sliderHex", t.sliderHex)
         put("progressBarHex", t.progressBarHex)
         put("selectedTabHex", t.selectedTabHex)
+        put("navBarHex", t.navBarHex)
         put("cornerRadiusDp", t.cornerRadiusDp.toDouble())
         put("borderWidthDp", t.borderWidthDp.toDouble())
         put("shadowOffsetDp", t.shadowOffsetDp.toDouble())
@@ -399,6 +404,23 @@ class SettingsRepository(context: Context) {
                 )
             } else DisplayCustomizationSettings()
 
+            val fontStudioJson = json.optJSONObject("fontStudioSettings")
+            val fontStudioSettings = if (fontStudioJson != null) {
+                FontStudioSettings(
+                    useCustomStudioFonts = fontStudioJson.optBoolean("useCustomStudioFonts", false),
+                    appWideFont = parseEnum(fontStudioJson.optString("appWideFont"), SoniqFontFamily.ROBOTO_CONDENSED),
+                    headingFont = parseEnum(fontStudioJson.optString("headingFont"), SoniqFontFamily.OSWALD),
+                    songTitleFont = parseEnum(fontStudioJson.optString("songTitleFont"), SoniqFontFamily.ROBOTO_CONDENSED),
+                    artistFont = parseEnum(fontStudioJson.optString("artistFont"), SoniqFontFamily.ROBOTO_CONDENSED),
+                    playerFont = parseEnum(fontStudioJson.optString("playerFont"), SoniqFontFamily.OSWALD),
+                    lyricsFont = parseEnum(fontStudioJson.optString("lyricsFont"), SoniqFontFamily.ROBOTO_CONDENSED),
+                    navigationFont = parseEnum(fontStudioJson.optString("navigationFont"), SoniqFontFamily.ROBOTO_CONDENSED),
+                    fontSizeScale = fontStudioJson.optDouble("fontSizeScale", 1.0).toFloat().coerceIn(0.85f, 1.30f),
+                    fontWeight = parseEnum(fontStudioJson.optString("fontWeight"), FontWeightPreset.BOLD),
+                    letterSpacingSp = fontStudioJson.optDouble("letterSpacingSp", 0.0).toFloat().coerceIn(-0.5f, 2.5f)
+                )
+            } else FontStudioSettings()
+
             val profilesArr = json.optJSONArray("savedProfiles")
             val savedProfiles = if (profilesArr != null) {
                 List(profilesArr.length()) { idx ->
@@ -467,6 +489,7 @@ class SettingsRepository(context: Context) {
                 iconCustomization = iconCustomization,
                 granularAnimations = granularAnimations,
                 displayCustomization = displayCustomization,
+                fontStudioSettings = fontStudioSettings,
                 activeProfileId = activeProfileId,
                 savedProfiles = savedProfiles,
                 showPlaybackNotifications = json.optBoolean("showPlaybackNotifications", true),
@@ -653,6 +676,21 @@ class SettingsRepository(context: Context) {
             put("interfaceScaleMode", dc.interfaceScaleMode.name)
             put("reducedMotion", dc.reducedMotion)
             put("batteryFriendlyMode", dc.batteryFriendlyMode)
+        })
+
+        val fs = settings.fontStudioSettings
+        put("fontStudioSettings", JSONObject().apply {
+            put("useCustomStudioFonts", fs.useCustomStudioFonts)
+            put("appWideFont", fs.appWideFont.name)
+            put("headingFont", fs.headingFont.name)
+            put("songTitleFont", fs.songTitleFont.name)
+            put("artistFont", fs.artistFont.name)
+            put("playerFont", fs.playerFont.name)
+            put("lyricsFont", fs.lyricsFont.name)
+            put("navigationFont", fs.navigationFont.name)
+            put("fontSizeScale", fs.fontSizeScale.toDouble())
+            put("fontWeight", fs.fontWeight.name)
+            put("letterSpacingSp", fs.letterSpacingSp.toDouble())
         })
 
         put("showPlaybackNotifications", settings.showPlaybackNotifications)

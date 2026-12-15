@@ -80,7 +80,8 @@ import kotlin.math.roundToInt
 
 /**
  * Icon & App Personalization Studio:
- * - All 10 real Android Launcher Icon designs (wired to real <activity-alias> vectors)
+ * - All 13 real Android Adaptive Launcher Icon designs (wired to real <activity-alias> components)
+ * - Home-screen preview before applying, explicit Apply & Restore Original buttons, PackageManager verification
  * - Icon Style, Player Icon Pack, Navigation Icon Pack, Icon Size Scale, App Typography Styles
  */
 @Composable
@@ -92,7 +93,13 @@ fun IconsPersonalizationScreen(
     BackHandler(onBack = onBack)
     val neo = MaterialTheme.neoBrutal
     val settings by viewModel.playerSettings.collectAsStateWithLifecycle()
+    val iconSwitchResult by viewModel.lastIconSwitchResult.collectAsStateWithLifecycle()
     val iconCust = settings.iconCustomization
+
+    val activeVariant = remember(settings.appIcon) {
+        AppIconVariant.fromCustomAppIcon(settings.appIcon)
+    }
+    var selectedPreviewVariant by remember(activeVariant) { mutableStateOf(activeVariant) }
 
     LazyColumn(
         modifier = modifier
@@ -104,56 +111,157 @@ fun IconsPersonalizationScreen(
     ) {
         item(key = "ic_header") {
             StudioSubScreenHeader(
-                title = "ICONS & PERSONALIZATION",
-                subtitle = "10 Launcher Icons, Icon Packs, Sizing & Typography",
+                title = "APP ICON & PERSONALIZATION",
+                subtitle = "${AppIconVariant.entries.size} Adaptive Launcher Icons, Icon Packs & Scaling",
                 onBack = onBack,
                 backTag = "icons_cust_back_btn"
             )
         }
 
-        // Live Icon Preview
+        // Live Simulated Home-Screen Launcher Preview BEFORE Applying
         item(key = "ic_preview") {
             val scale = iconCust.iconSizeScale.coerceIn(0.85f, 1.3f)
-            val currentVariant = AppIconVariant.entries.firstOrNull { it.name == settings.appIcon.name }
-                ?: AppIconVariant.ORIGINAL_SONIQ
-            NeoBrutalCard(modifier = Modifier.fillMaxWidth().testTag("icons_cust_live_preview"), cornerRadius = neo.cornerRadius) {
-                Row(
+            val isPendingApply = selectedPreviewVariant != activeVariant
+            NeoBrutalCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("icons_cust_live_preview"),
+                cornerRadius = neo.cornerRadius
+            ) {
+                Column(
                     modifier = Modifier.fillMaxWidth().padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(54.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(currentVariant.backgroundBrush)
-                            .border(2.dp, neo.border, RoundedCornerShape(10.dp)),
-                        contentAlignment = Alignment.Center
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.MusicNote,
-                            contentDescription = currentVariant.title,
-                            tint = currentVariant.primaryColor,
-                            modifier = Modifier.size((28f * scale).dp)
-                        )
+                        // Simulated Android Home Screen Tile
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(64.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(selectedPreviewVariant.backgroundBrush)
+                                    .border(2.dp, neo.border, RoundedCornerShape(16.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.MusicNote,
+                                    contentDescription = selectedPreviewVariant.title,
+                                    tint = selectedPreviewVariant.primaryColor,
+                                    modifier = Modifier.size((32f * scale).dp)
+                                )
+                            }
+                            Text(
+                                text = "SONIQ",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                color = neo.textPrimary
+                            )
+                        }
+
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            NeoBrutalPillBadge(
+                                text = if (isPendingApply) "PREVIEWING (TAP APPLY)" else "ACTIVE ON LAUNCHER",
+                                backgroundColor = if (isPendingApply) neo.yellow else neo.cyan,
+                                textColor = if (isPendingApply) neo.onYellow else neo.onCyan,
+                                fontSize = 9,
+                                horizontalPadding = 8.dp,
+                                verticalPadding = 3.dp
+                            )
+                            Text(
+                                text = selectedPreviewVariant.title,
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                color = neo.textPrimary
+                            )
+                            Text(
+                                text = selectedPreviewVariant.description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = neo.textSecondary,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Launcher: ${currentVariant.title}",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                            color = neo.textPrimary
-                        )
-                        Text(
-                            text = "${iconCust.iconStyle.displayName} • ${iconCust.playerIconPack.displayName} • Scale ${String.format(Locale.getDefault(), "%.2fx", scale)}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = neo.textSecondary
-                        )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        NeoBrutalCard(
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("apply_launcher_icon_btn"),
+                            backgroundColor = neo.buttonBg,
+                            cornerRadius = neo.cornerRadius,
+                            shadowOffsetX = 2.dp,
+                            shadowOffsetY = 2.dp,
+                            onClick = { viewModel.applyAppIcon(selectedPreviewVariant) }
+                        ) {
+                            Text(
+                                text = if (isPendingApply) "APPLY LAUNCHER ICON" else "RE-APPLY ICON",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                color = neo.onButtonBg,
+                                modifier = Modifier.align(Alignment.Center).padding(vertical = 11.dp)
+                            )
+                        }
+
+                        NeoBrutalCard(
+                            modifier = Modifier
+                                .testTag("restore_original_icon_btn"),
+                            backgroundColor = neo.background,
+                            cornerRadius = neo.cornerRadius,
+                            shadowOffsetX = 2.dp,
+                            shadowOffsetY = 2.dp,
+                            onClick = {
+                                selectedPreviewVariant = AppIconVariant.ORIGINAL_SONIQ
+                                viewModel.applyAppIcon(AppIconVariant.ORIGINAL_SONIQ)
+                            }
+                        ) {
+                            Text(
+                                text = "ORIGINAL",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                color = neo.textPrimary,
+                                modifier = Modifier.align(Alignment.Center).padding(horizontal = 14.dp, vertical = 11.dp)
+                            )
+                        }
                     }
+
+                    iconSwitchResult?.let { result ->
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(if (result.success) neo.yellow.copy(alpha = 0.25f) else neo.buttonBg.copy(alpha = 0.18f))
+                                .border(1.2.dp, neo.border, RoundedCornerShape(4.dp))
+                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                                .testTag("icon_switch_status_banner")
+                        ) {
+                            Text(
+                                text = result.message,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = neo.textPrimary
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = "Uses verified Android adaptive <activity-alias> components. Some OEM launchers (Funtouch OS, OriginOS, One UI, Pixel) take 2–10 seconds to refresh home-screen shortcuts.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = neo.textSecondary
+                    )
                 }
             }
         }
 
-        // All 10 Launcher Icon Designs
+        // All 13 Adaptive Launcher Icon Designs
         item(key = "ic_launcher_grid") {
             NeoBrutalCard(modifier = Modifier.fillMaxWidth(), cornerRadius = neo.cornerRadius) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -162,19 +270,29 @@ fun IconsPersonalizationScreen(
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
                         color = neo.textPrimary
                     )
+                    Text(
+                        text = "Tap an icon to preview above, then tap APPLY LAUNCHER ICON to switch your home-screen icon.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = neo.textSecondary
+                    )
                     AppIconVariant.entries.chunked(2).forEach { pair ->
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             pair.forEach { variant ->
-                                val isSel = settings.appIcon.name == variant.name
+                                val isActive = activeVariant == variant
+                                val isPreviewed = selectedPreviewVariant == variant
                                 NeoBrutalCard(
                                     modifier = Modifier
                                         .weight(1f)
                                         .testTag("launcher_icon_${variant.name.lowercase()}"),
-                                    backgroundColor = if (isSel) neo.yellow else neo.background,
+                                    backgroundColor = when {
+                                        isActive -> neo.yellow
+                                        isPreviewed -> neo.cyan.copy(alpha = 0.25f)
+                                        else -> neo.background
+                                    },
                                     cornerRadius = neo.cornerRadius,
                                     shadowOffsetX = 2.dp,
                                     shadowOffsetY = 2.dp,
-                                    onClick = { viewModel.applyAppIcon(variant) }
+                                    onClick = { selectedPreviewVariant = variant }
                                 ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth().padding(9.dp),
@@ -183,27 +301,35 @@ fun IconsPersonalizationScreen(
                                     ) {
                                         Box(
                                             modifier = Modifier
-                                                .size(28.dp)
-                                                .clip(RoundedCornerShape(6.dp))
+                                                .size(30.dp)
+                                                .clip(RoundedCornerShape(7.dp))
                                                 .background(variant.backgroundBrush)
-                                                .border(1.5.dp, neo.border, RoundedCornerShape(6.dp)),
+                                                .border(1.5.dp, neo.border, RoundedCornerShape(7.dp)),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Icon(
                                                 Icons.Default.MusicNote,
                                                 contentDescription = null,
                                                 tint = variant.primaryColor,
-                                                modifier = Modifier.size(16.dp)
+                                                modifier = Modifier.size(17.dp)
                                             )
                                         }
-                                        Text(
-                                            text = variant.title,
-                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                            color = if (isSel) neo.onYellow else neo.textPrimary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f)
-                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = variant.title,
+                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                                color = if (isActive) neo.onYellow else neo.textPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            if (isActive) {
+                                                Text(
+                                                    text = "ACTIVE",
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Black),
+                                                    color = neo.onYellow.copy(alpha = 0.85f)
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -430,8 +556,6 @@ fun DisplayAndPerformanceScreen(
     val neo = MaterialTheme.neoBrutal
     val settings by viewModel.playerSettings.collectAsStateWithLifecycle()
     val disp = settings.displayCustomization
-    val displayState by DisplayRefreshRateManager.displayState.collectAsStateWithLifecycle()
-    val perfMetrics by SoniqPerformanceMonitor.metrics.collectAsStateWithLifecycle()
 
     LazyColumn(
         modifier = modifier
@@ -450,40 +574,12 @@ fun DisplayAndPerformanceScreen(
             )
         }
 
-        // Refresh Rate
+        // Refresh Rate (isolated leaf so display mode updates never recompose sliders)
         item(key = "dp_refresh") {
-            NeoBrutalCard(modifier = Modifier.fillMaxWidth(), cornerRadius = neo.cornerRadius) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("DISPLAY REFRESH RATE", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold), color = neo.textPrimary)
-                        NeoBrutalPillBadge(
-                            text = "${displayState.activeRefreshRateHz.roundToInt()} Hz ACTIVE",
-                            backgroundColor = neo.yellow,
-                            textColor = neo.onYellow,
-                            fontSize = 11
-                        )
-                    }
-                    Text(
-                        text = "Showing only hardware-supported modes (max ${displayState.maxSupportedRefreshRateHz.roundToInt()} Hz). Android OS controls final display pacing.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = neo.textSecondary
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        displayState.supportedOptions.forEach { opt ->
-                            NeoBrutalFilterChip(
-                                label = opt.displayName,
-                                isSelected = settings.preferredRefreshRate == opt,
-                                selectedBackgroundColor = neo.buttonBg,
-                                selectedTextColor = neo.onButtonBg,
-                                onClick = { viewModel.setPreferredRefreshRate(opt) }
-                            )
-                        }
-                    }
-                }
-            }
+            DisplayRefreshRateLeafCard(
+                preferredRefreshRate = settings.preferredRefreshRate,
+                onSelectRefreshRate = { viewModel.setPreferredRefreshRate(it) }
+            )
         }
 
         // Scaling & Interface Mode
@@ -536,27 +632,77 @@ fun DisplayAndPerformanceScreen(
             }
         }
 
-        // Live Runtime Diagnostics
+        // Live Runtime Diagnostics (isolated 1Hz leaf so frame telemetry NEVER recomposes parent)
         item(key = "dp_telemetry") {
-            NeoBrutalCard(modifier = Modifier.fillMaxWidth(), cornerRadius = neo.cornerRadius) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("PERFORMANCE TELEMETRY", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold), color = neo.textPrimary)
-                        NeoBrutalPillBadge(
-                            text = "REFRESH",
-                            backgroundColor = neo.background,
-                            textColor = neo.textPrimary,
-                            fontSize = 11,
-                            onClick = { viewModel.refreshPerformanceMetrics() }
-                        )
-                    }
-                    Text(
-                        text = "Avg Frame: ${String.format(Locale.US, "%.1f", perfMetrics.avgFrameTimeMs)}ms • Jank: ${String.format(Locale.US, "%.1f", perfMetrics.jankPercentage)}% • Heap: ${perfMetrics.usedHeapMb} / ${perfMetrics.maxHeapMb} MB",
-                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = neo.textSecondary
+            DisplayTelemetryLeafCard(onRefresh = { viewModel.refreshPerformanceMetrics() })
+        }
+    }
+}
+
+@Composable
+private fun DisplayRefreshRateLeafCard(
+    preferredRefreshRate: com.example.data.model.RefreshRateOption,
+    onSelectRefreshRate: (com.example.data.model.RefreshRateOption) -> Unit
+) {
+    val neo = MaterialTheme.neoBrutal
+    val displayState by DisplayRefreshRateManager.displayState.collectAsStateWithLifecycle()
+    NeoBrutalCard(modifier = Modifier.fillMaxWidth(), cornerRadius = neo.cornerRadius) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("DISPLAY REFRESH RATE", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold), color = neo.textPrimary)
+                NeoBrutalPillBadge(
+                    text = "${displayState.activeRefreshRateHz.roundToInt()} Hz ACTIVE",
+                    backgroundColor = neo.yellow,
+                    textColor = neo.onYellow,
+                    fontSize = 11
+                )
+            }
+            Text(
+                text = "Showing only hardware-supported modes (max ${displayState.maxSupportedRefreshRateHz.roundToInt()} Hz). Android OS controls final display pacing.",
+                style = MaterialTheme.typography.bodySmall,
+                color = neo.textSecondary
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                displayState.supportedOptions.forEach { opt ->
+                    NeoBrutalFilterChip(
+                        label = opt.displayName,
+                        isSelected = preferredRefreshRate == opt,
+                        selectedBackgroundColor = neo.buttonBg,
+                        selectedTextColor = neo.onButtonBg,
+                        onClick = { onSelectRefreshRate(opt) }
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun DisplayTelemetryLeafCard(
+    onRefresh: () -> Unit
+) {
+    val neo = MaterialTheme.neoBrutal
+    val perfMetrics by SoniqPerformanceMonitor.metrics.collectAsStateWithLifecycle()
+    NeoBrutalCard(modifier = Modifier.fillMaxWidth(), cornerRadius = neo.cornerRadius) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("PERFORMANCE TELEMETRY", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold), color = neo.textPrimary)
+                NeoBrutalPillBadge(
+                    text = "REFRESH",
+                    backgroundColor = neo.background,
+                    textColor = neo.textPrimary,
+                    fontSize = 11,
+                    onClick = onRefresh
+                )
+            }
+            Text(
+                text = "Avg Frame: ${String.format(Locale.US, "%.1f", perfMetrics.avgFrameTimeMs)}ms • Jank: ${String.format(Locale.US, "%.1f", perfMetrics.jankPercentage)}% • Heap: ${perfMetrics.usedHeapMb} / ${perfMetrics.maxHeapMb} MB",
+                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                color = neo.textSecondary
+            )
         }
     }
 }

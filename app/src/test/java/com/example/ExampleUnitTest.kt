@@ -61,9 +61,9 @@ class ExampleUnitTest {
     }
 
     @Test
-    fun testTenAppIconVariants() {
+    fun testThirteenAppIconVariants() {
         val icons = AppIconVariant.entries
-        assertEquals("Must support exactly 10 distinct app icon variations", 10, icons.size)
+        assertEquals("Must support exactly 13 distinct app icon variations", 13, icons.size)
 
         val original = icons.find { it.id == "original_soniq" }
         assertNotNull(original)
@@ -76,6 +76,10 @@ class ExampleUnitTest {
 
         val brutalist = icons.find { it.id == "brutalist_edition" }
         assertNotNull(brutalist)
+
+        assertNotNull(icons.find { it.id == "neon_cyber" })
+        assertNotNull(icons.find { it.id == "premium_dark" })
+        assertNotNull(icons.find { it.id == "retro_soniq" })
     }
 
     @Test

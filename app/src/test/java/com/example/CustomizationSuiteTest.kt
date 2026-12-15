@@ -76,8 +76,8 @@ class CustomizationSuiteTest {
     }
 
     @Test
-    fun all15AppThemePresets_resolveDistinctReadableColors() {
-        assertEquals(15, AppThemePreset.entries.size)
+    fun all25AppThemePresets_resolveDistinctReadableColors() {
+        assertEquals(25, AppThemePreset.entries.size)
         AppThemePreset.entries.forEach { preset ->
             val resolved = SoniqThemeEngine.resolveNeoBrutalColors(
                 themeConfig = CustomThemeConfig(appThemePreset = preset),
@@ -98,11 +98,11 @@ class CustomizationSuiteTest {
     }
 
     @Test
-    fun customThemeStudio_all13ColorSlots_applyAndPersistAcrossRestart() {
+    fun customThemeStudio_all14ColorSlots_applyAndPersistAcrossRestart() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val repo = SettingsRepository(app)
 
-        assertEquals(13, ThemeColorSlot.entries.size)
+        assertEquals(14, ThemeColorSlot.entries.size)
         var custom = CustomThemeStudioData(id = "studio_test", name = "Studio Midnight")
         custom = custom
             .withSlotHex(ThemeColorSlot.PRIMARY, "#FF1744")
@@ -118,6 +118,7 @@ class CustomizationSuiteTest {
             .withSlotHex(ThemeColorSlot.SLIDER, "#00E5FF")
             .withSlotHex(ThemeColorSlot.PROGRESS_BAR, "#FFD600")
             .withSlotHex(ThemeColorSlot.SELECTED_TAB, "#FF1744")
+            .withSlotHex(ThemeColorSlot.NAV_BAR, "#101622")
             .copy(cornerRadiusDp = 14f, borderWidthDp = 2.0f, shadowOffsetDp = 4f)
 
         val resolved = SoniqThemeEngine.resolveNeoBrutalColors(

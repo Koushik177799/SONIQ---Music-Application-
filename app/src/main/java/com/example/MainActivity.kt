@@ -55,6 +55,7 @@ import com.example.ui.screens.scanner.SmartScannerSettingsScreen
 import com.example.ui.screens.search.SearchScreen
 import com.example.ui.screens.settings.AnimationsCustomizationScreen
 import com.example.ui.screens.settings.DisplayAndPerformanceScreen
+import com.example.ui.screens.settings.FontStudioScreen
 import com.example.ui.screens.settings.HomeCustomizationScreen
 import com.example.ui.screens.settings.IconsPersonalizationScreen
 import com.example.ui.screens.settings.LyricsCustomizationScreen
@@ -64,7 +65,6 @@ import com.example.ui.screens.settings.ProfilesManagerScreen
 import com.example.ui.screens.settings.SettingsScreen
 import com.example.ui.screens.settings.SongOrderManagementScreen
 import com.example.ui.screens.settings.ThemeStudioScreen
-import com.example.ui.theme.CustomThemeConfig
 import com.example.ui.theme.LocalAnimationPerformanceMode
 import com.example.ui.theme.SoniqTheme
 import com.example.ui.viewmodel.MainNavDestination
@@ -145,7 +145,10 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            val playerSettings by viewModel.playerSettings.collectAsStateWithLifecycle()
+            // Narrowed root state flows: unrelated setting changes (crossfade, scanner, lyrics, etc.)
+            // will NEVER recompose MainActivity or the root Scaffold.
+            val themeConfig by viewModel.rootThemeConfig.collectAsStateWithLifecycle()
+            val shellState by viewModel.rootShellState.collectAsStateWithLifecycle()
             val currentDestination by viewModel.currentDestination.collectAsStateWithLifecycle()
             val activeSubScreen by viewModel.activeSubScreen.collectAsStateWithLifecycle()
             val selectedPlaylist by viewModel.selectedPlaylist.collectAsStateWithLifecycle()
@@ -154,53 +157,17 @@ class MainActivity : ComponentActivity() {
             val isSleepTimerOpen by viewModel.isSleepTimerSheetOpen.collectAsStateWithLifecycle()
 
             // Apply and restore preferred display refresh rate across all SONIQ screens
-            LaunchedEffect(playerSettings.preferredRefreshRate) {
+            LaunchedEffect(shellState.preferredRefreshRate) {
                 runCatching {
                     DisplayRefreshRateManager.applyToActivity(
                         activity = this@MainActivity,
-                        option = playerSettings.preferredRefreshRate
+                        option = shellState.preferredRefreshRate
                     )
                 }
             }
 
-            val themeConfig = remember(
-                playerSettings.uiInterfaceStyle,
-                playerSettings.appThemePreset,
-                playerSettings.activeCustomTheme,
-                playerSettings.themePalette,
-                playerSettings.accentTheme,
-                playerSettings.typographyOption,
-                playerSettings.bgTheme,
-                playerSettings.customAccentHex,
-                playerSettings.customBgHex,
-                playerSettings.customButtonHex,
-                playerSettings.customIconHex,
-                playerSettings.glassTransparency,
-                playerSettings.blurIntensity,
-                playerSettings.displayCustomization,
-                playerSettings.iconCustomization
-            ) {
-                CustomThemeConfig(
-                    uiInterfaceStyle = playerSettings.uiInterfaceStyle,
-                    appThemePreset = playerSettings.appThemePreset,
-                    customStudioTheme = playerSettings.activeCustomTheme,
-                    themePalette = playerSettings.themePalette,
-                    accent = playerSettings.accentTheme,
-                    typographyOption = playerSettings.typographyOption,
-                    backgroundMode = playerSettings.bgTheme,
-                    customAccentHex = playerSettings.customAccentHex,
-                    customBgHex = playerSettings.customBgHex,
-                    customButtonHex = playerSettings.customButtonHex,
-                    customIconHex = playerSettings.customIconHex,
-                    glassTransparency = playerSettings.glassTransparency,
-                    blurIntensity = playerSettings.blurIntensity,
-                    displaySettings = playerSettings.displayCustomization,
-                    iconSettings = playerSettings.iconCustomization
-                )
-            }
-
-            val animMode = playerSettings.animationPerformanceMode
-            val allowPlayerTransitions = playerSettings.granularAnimations.playerTransitions
+            val animMode = shellState.animationPerformanceMode
+            val allowPlayerTransitions = shellState.playerTransitions
             val overlayEnter = remember(animMode, allowPlayerTransitions) {
                 if (!allowPlayerTransitions) EnterTransition.None else when (animMode) {
                     AnimationPerformanceMode.FULL -> slideInVertically(initialOffsetY = { it }) + fadeIn()
@@ -241,16 +208,16 @@ class MainActivity : ComponentActivity() {
                 SoniqTheme(themeConfig = themeConfig) {
                     val activeNeo = com.example.ui.theme.LocalNeoBrutalColors.current
                     val bgAnimIntensity = when (animMode) {
-                        AnimationPerformanceMode.FULL -> if (playerSettings.isAnimationsEnabled) playerSettings.animationIntensity else 0f
+                        AnimationPerformanceMode.FULL -> if (shellState.isAnimationsEnabled) shellState.animationIntensity else 0f
                         AnimationPerformanceMode.REDUCED,
                         AnimationPerformanceMode.MINIMAL,
                         AnimationPerformanceMode.DISABLED_NON_ESSENTIAL -> 0f
                     }
-                    val navLayoutMode = playerSettings.navCustomization.layoutMode
+                    val navLayoutMode = shellState.navCustomization.layoutMode
 
                     // Retro-Industrial / Active Theme Surface Background
                     AnimatedLiquidAuroraBackground(
-                        enabled = playerSettings.isGradientBgEnabled,
+                        enabled = shellState.isGradientBgEnabled,
                         isDark = activeNeo.isDark,
                         accentColor = activeNeo.buttonBg,
                         animationIntensity = bgAnimIntensity
@@ -261,9 +228,9 @@ class MainActivity : ComponentActivity() {
                                     SoniqSideNavRail(
                                         currentDestination = currentDestination,
                                         onNavigate = { viewModel.navigateTo(it) },
-                                        tabOrder = playerSettings.navTabOrder,
-                                        hiddenTabs = playerSettings.hiddenNavTabs,
-                                        navCustomization = playerSettings.navCustomization
+                                        tabOrder = shellState.navTabOrder,
+                                        hiddenTabs = shellState.hiddenNavTabs,
+                                        navCustomization = shellState.navCustomization
                                     )
                                 }
 
@@ -277,11 +244,11 @@ class MainActivity : ComponentActivity() {
                                                 SoniqBottomNavBar(
                                                     currentDestination = currentDestination,
                                                     onNavigate = { viewModel.navigateTo(it) },
-                                                    accentColor = playerSettings.accentTheme.primary,
-                                                    navBarStyle = playerSettings.navBarStyle,
-                                                    tabOrder = playerSettings.navTabOrder,
-                                                    hiddenTabs = playerSettings.hiddenNavTabs,
-                                                    navCustomization = playerSettings.navCustomization
+                                                    accentColor = shellState.accentPrimary,
+                                                    navBarStyle = shellState.navBarStyle,
+                                                    tabOrder = shellState.navTabOrder,
+                                                    hiddenTabs = shellState.hiddenNavTabs,
+                                                    navCustomization = shellState.navCustomization
                                                 )
                                             }
                                         }
@@ -290,9 +257,9 @@ class MainActivity : ComponentActivity() {
                                         Column {
                                             MiniPlayerHost(
                                                 viewModel = viewModel,
-                                                accentColor = playerSettings.accentTheme.primary,
-                                                playerCustomization = playerSettings.playerCustomization,
-                                                animateExpansion = playerSettings.granularAnimations.miniPlayerExpansionAnimations
+                                                accentColor = shellState.accentPrimary,
+                                                playerCustomization = shellState.playerCustomization,
+                                                animateExpansion = shellState.miniPlayerExpansionAnimations
                                             )
                                             if (navLayoutMode != NavigationLayoutMode.TOP_TABS &&
                                                 navLayoutMode != NavigationLayoutMode.SIDE_RAIL
@@ -300,11 +267,11 @@ class MainActivity : ComponentActivity() {
                                                 SoniqBottomNavBar(
                                                     currentDestination = currentDestination,
                                                     onNavigate = { viewModel.navigateTo(it) },
-                                                    accentColor = playerSettings.accentTheme.primary,
-                                                    navBarStyle = playerSettings.navBarStyle,
-                                                    tabOrder = playerSettings.navTabOrder,
-                                                    hiddenTabs = playerSettings.hiddenNavTabs,
-                                                    navCustomization = playerSettings.navCustomization
+                                                    accentColor = shellState.accentPrimary,
+                                                    navBarStyle = shellState.navBarStyle,
+                                                    tabOrder = shellState.navTabOrder,
+                                                    hiddenTabs = shellState.hiddenNavTabs,
+                                                    navCustomization = shellState.navCustomization
                                                 )
                                             }
                                         }
@@ -345,6 +312,12 @@ class MainActivity : ComponentActivity() {
                                             }
                                             subScreen == SoniqSubScreen.THEME_STUDIO -> {
                                                 ThemeStudioScreen(
+                                                    viewModel = viewModel,
+                                                    onBack = { viewModel.closeSubScreen() }
+                                                )
+                                            }
+                                            subScreen == SoniqSubScreen.FONT_STUDIO -> {
+                                                FontStudioScreen(
                                                     viewModel = viewModel,
                                                     onBack = { viewModel.closeSubScreen() }
                                                 )

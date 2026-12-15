@@ -64,12 +64,15 @@ import com.example.data.model.HomeSortOption
 import com.example.data.model.Track
 import com.example.data.model.UserOverrideDecision
 import com.example.ui.components.AddToPlaylistDialog
+import com.example.ui.components.FastTrackItemRow
 import com.example.ui.components.ManualArtworkEditorDialog
 import com.example.ui.components.NeoBrutalCard
 import com.example.ui.components.NeoBrutalFilterChip
 import com.example.ui.components.NeoBrutalIconButton
 import com.example.ui.components.NeoBrutalPillBadge
-import com.example.ui.components.TrackItemRow
+import com.example.ui.components.SoniqTrackThumbnail
+import com.example.ui.components.TrackRowActions
+import com.example.ui.theme.fontStudio
 import com.example.ui.theme.neoBrutal
 import com.example.ui.viewmodel.MainNavDestination
 import com.example.ui.viewmodel.SoniqSubScreen
@@ -99,10 +102,10 @@ fun HomeScreen(
 ) {
     val neo = MaterialTheme.neoBrutal
     val sortedHomeTracks by viewModel.sortedHomeTracks.collectAsStateWithLifecycle()
+    val filteredTracks by viewModel.filteredHomeTracks.collectAsStateWithLifecycle()
+    val selectedCategory by viewModel.homeSelectedCategory.collectAsStateWithLifecycle()
     val playerSettings by viewModel.playerSettings.collectAsStateWithLifecycle()
-    val nowPlaying by viewModel.nowPlayingMeta.collectAsStateWithLifecycle()
 
-    var selectedCategory by remember { mutableStateOf<String?>(null) }
     var showOverflowMenu by remember { mutableStateOf(false) }
     var showSortDialog by remember { mutableStateOf(false) }
     var editingArtworkTrack by remember { mutableStateOf<Track?>(null) }
@@ -116,23 +119,19 @@ fun HomeScreen(
         }
     }
 
-    // Only subscribe to recent/favorites track lists when their respective tab is selected;
-    // when viewing "All" (default), playing a track causes ZERO recompositions of the song list.
-    val filteredTracks = when (selectedCategory) {
-        null -> sortedHomeTracks
-        CATEGORY_RECENT -> viewModel.recentlyPlayedTracks.collectAsStateWithLifecycle().value
-        CATEGORY_FAVOURITES -> viewModel.favoriteTracks.collectAsStateWithLifecycle().value
-        else -> {
-            val cat = selectedCategory!!
-            remember(sortedHomeTracks, cat) {
-                val keywords = DEFAULT_HOME_CATEGORIES.find { it.label == cat }?.keywords
-                    ?: listOf(cat.lowercase())
-                sortedHomeTracks.filter { track ->
-                    val searchable = "${track.genre} ${track.title} ${track.album} ${track.artist}".lowercase()
-                    keywords.any { kw -> searchable.contains(kw) }
-                }
-            }
-        }
+    val trackRowActions = remember(viewModel, filteredTracks) {
+        TrackRowActions(
+            onPlayTrack = { _, idx -> viewModel.playTrackList(filteredTracks, idx) },
+            onToggleFavorite = { viewModel.toggleFavorite(it) },
+            onAddToQueue = { viewModel.addToQueue(it) },
+            onPlayNext = { viewModel.playNext(it) },
+            onAddToPlaylist = { addToPlaylistTrack = it },
+            onDownload = { viewModel.downloadTrack(it) },
+            onRemoveDownload = { viewModel.removeDownload(it.id) },
+            onEditArtwork = { editingArtworkTrack = it },
+            onMarkAsRingtone = { viewModel.markTrackClassification(it, UserOverrideDecision.MARK_RINGTONE) },
+            onExcludeFromLibrary = { viewModel.markTrackClassification(it, UserOverrideDecision.EXCLUDE_MANUAL) }
+        )
     }
 
     val homeCust = playerSettings.homeCustomization
@@ -365,7 +364,7 @@ fun HomeScreen(
             HomeFilterChipsRow(
                 viewModel = viewModel,
                 selectedCategory = selectedCategory,
-                onSelectCategory = { selectedCategory = it }
+                onSelectCategory = { viewModel.selectHomeCategory(it) }
             )
         }
 
@@ -511,70 +510,38 @@ fun HomeScreen(
                             textColor = neo.onButtonBg,
                             fontSize = 13,
                             cornerRadius = 4.dp,
-                            onClick = { selectedCategory = null }
+                            onClick = { viewModel.selectHomeCategory(null) }
                         )
                     }
                 }
             }
         } else if (homeCust.layoutMode == com.example.data.model.HomeLayoutMode.GRID) {
             val cols = homeCust.gridColumns.coerceIn(2, 4)
-            val rows = filteredTracks.chunked(cols)
-            itemsIndexed(
-                items = rows,
-                key = { rowIdx, row -> "grid_row_${rowIdx}_${row.firstOrNull()?.id ?: ""}" },
-                contentType = { _, _ -> "track_grid_row" }
-            ) { rowIdx, rowTracks ->
+            val rowCount = (filteredTracks.size + cols - 1) / cols
+            items(
+                count = rowCount,
+                key = { rowIdx -> "grid_row_${rowIdx}_${filteredTracks[rowIdx * cols].id}" },
+                contentType = { "track_grid_row" }
+            ) { rowIdx ->
+                val start = rowIdx * cols
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    rowTracks.forEachIndexed { colIdx, track ->
-                        val flatIdx = rowIdx * cols + colIdx
-                        val isCurrent = nowPlaying.currentTrack?.id == track.id
-                        NeoBrutalCard(
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("track_row_${track.id}"),
-                            backgroundColor = if (isCurrent) neo.yellow.copy(alpha = 0.25f) else neo.card,
-                            cornerRadius = neo.cornerRadius,
-                            onClick = { viewModel.playTrackList(filteredTracks, flatIdx) }
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(8.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                com.example.ui.components.SoniqArtworkImage(
-                                    model = track.coverUrl,
-                                    contentDescription = track.title,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(if (cols >= 3) 82.dp else 112.dp),
-                                    shape = RoundedCornerShape(4.dp),
-                                    targetSizePx = 192,
-                                    borderColor = neo.border,
-                                    borderWidth = 1.4.dp,
-                                    clipToShape = false
-                                )
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text(
-                                    text = track.title,
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                    color = if (isCurrent) neo.buttonBg else neo.textPrimary,
-                                    maxLines = 1,
-                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = track.artist,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = neo.textSecondary,
-                                    maxLines = 1,
-                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                                )
-                            }
+                    for (colIdx in 0 until cols) {
+                        val flatIdx = start + colIdx
+                        if (flatIdx < filteredTracks.size) {
+                            val track = filteredTracks[flatIdx]
+                            HomeGridTrackCard(
+                                track = track,
+                                cols = cols,
+                                viewModel = viewModel,
+                                onClick = { viewModel.playTrackList(filteredTracks, flatIdx) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        } else {
+                            Spacer(modifier = Modifier.weight(1f))
                         }
-                    }
-                    repeat(cols - rowTracks.size) {
-                        Spacer(modifier = Modifier.weight(1f))
                     }
                 }
             }
@@ -584,25 +551,11 @@ fun HomeScreen(
                 key = { _, track -> track.id },
                 contentType = { _, _ -> "track_row" }
             ) { idx, track ->
-                val isCurrent = nowPlaying.currentTrack?.id == track.id
-                TrackItemRow(
+                HomeTrackRowSlot(
                     track = track,
-                    isCurrentTrack = isCurrent,
-                    isPlaying = isCurrent && nowPlaying.isPlaying,
-                    onClick = { viewModel.playTrackList(filteredTracks, idx) },
-                    onToggleFavorite = { viewModel.toggleFavorite(track) },
-                    onAddToQueue = { viewModel.addToQueue(track) },
-                    onPlayNext = { viewModel.playNext(track) },
-                    onAddToPlaylist = { addToPlaylistTrack = track },
-                    onDownload = { viewModel.downloadTrack(track) },
-                    onRemoveDownload = { viewModel.removeDownload(track.id) },
-                    onEditArtwork = { editingArtworkTrack = it },
-                    onMarkAsRingtone = {
-                        viewModel.markTrackClassification(it, UserOverrideDecision.MARK_RINGTONE)
-                    },
-                    onExcludeFromLibrary = {
-                        viewModel.markTrackClassification(it, UserOverrideDecision.EXCLUDE_MANUAL)
-                    },
+                    index = idx,
+                    viewModel = viewModel,
+                    actions = trackRowActions,
                     artworkSizeDp = homeCust.artworkSizeDp,
                     songCardStyle = homeCust.songCardStyle
                 )
@@ -748,6 +701,82 @@ fun HomeScreen(
                 }
             }
         )
+    }
+}
+
+/**
+ * Isolates per-row active-track observation so play/pause or track changes never recompose
+ * HomeScreen's outer LazyColumn or unrelated rows.
+ */
+@Composable
+private fun HomeTrackRowSlot(
+    track: Track,
+    index: Int,
+    viewModel: SoniqViewModel,
+    actions: TrackRowActions,
+    artworkSizeDp: Int,
+    songCardStyle: com.example.data.model.SongCardStyle
+) {
+    val nowPlaying by viewModel.nowPlayingMeta.collectAsStateWithLifecycle()
+    val isCurrent = nowPlaying.currentTrack?.id == track.id
+    FastTrackItemRow(
+        track = track,
+        index = index,
+        isCurrentTrack = isCurrent,
+        isPlaying = isCurrent && nowPlaying.isPlaying,
+        actions = actions,
+        artworkSizeDp = artworkSizeDp,
+        songCardStyle = songCardStyle
+    )
+}
+
+@Composable
+private fun HomeGridTrackCard(
+    track: Track,
+    cols: Int,
+    viewModel: SoniqViewModel,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val neo = MaterialTheme.neoBrutal
+    val fonts = MaterialTheme.fontStudio
+    val nowPlaying by viewModel.nowPlayingMeta.collectAsStateWithLifecycle()
+    val isCurrent = nowPlaying.currentTrack?.id == track.id
+
+    NeoBrutalCard(
+        modifier = modifier.testTag("track_row_${track.id}"),
+        backgroundColor = if (isCurrent) neo.yellow.copy(alpha = 0.25f) else neo.card,
+        cornerRadius = neo.cornerRadius,
+        onClick = onClick
+    ) {
+        Column(
+            modifier = Modifier.padding(8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            SoniqTrackThumbnail(
+                coverUrl = track.coverUrl,
+                contentDescription = track.title,
+                sizeDp = if (cols >= 3) 82.dp else 108.dp,
+                borderColor = neo.border,
+                borderWidth = 1.4.dp,
+                targetSizePx = 192
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = track.title,
+                style = fonts.trackTitleStyle,
+                color = if (isCurrent) neo.buttonBg else neo.textPrimary,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+            )
+            Text(
+                text = track.artist,
+                style = fonts.trackSubtitleStyle,
+                color = neo.textSecondary,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+            )
+        }
     }
 }
 

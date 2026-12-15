@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.model.AppThemePreset
 import com.example.data.model.CustomThemeStudioData
 import com.example.data.model.DisplayCustomizationSettings
+import com.example.data.model.FontStudioSettings
 import com.example.data.model.IconCustomizationSettings
 import com.example.data.model.UiInterfaceStyle
 import kotlin.math.max
@@ -39,7 +40,8 @@ data class CustomThemeConfig(
     val appThemePreset: AppThemePreset = AppThemePreset.KOMI_INDUSTRIAL,
     val customStudioTheme: CustomThemeStudioData? = null,
     val displaySettings: DisplayCustomizationSettings = DisplayCustomizationSettings(),
-    val iconSettings: IconCustomizationSettings = IconCustomizationSettings()
+    val iconSettings: IconCustomizationSettings = IconCustomizationSettings(),
+    val fontStudioSettings: FontStudioSettings = FontStudioSettings()
 )
 
 @Immutable
@@ -60,6 +62,7 @@ data class NeoBrutalColors(
     val progressBarColor: Color = NeoBrutalPink,
     val selectedTabBg: Color = NeoBrutalPink,
     val onSelectedTabBg: Color = Color.White,
+    val navBarBg: Color = Color.Unspecified,
     val cornerRadius: Dp = 5.dp,
     val borderWidth: Dp = 2.dp,
     val shadowOffsetX: Dp = 2.5.dp,
@@ -79,6 +82,10 @@ val LocalNeoBrutalColors = staticCompositionLocalOf { NeoBrutalColors() }
 val MaterialTheme.neoBrutal: NeoBrutalColors
     @Composable
     get() = LocalNeoBrutalColors.current
+
+val MaterialTheme.fontStudio: ResolvedFontStudio
+    @Composable
+    get() = LocalFontStudio.current
 
 /**
  * Pure JVM-testable theme resolution engine guaranteeing accessible Light, Dark, System Auto,
@@ -323,6 +330,7 @@ object SoniqThemeEngine {
         val slider = parseHexColorOrNull(studio.sliderHex) ?: primary
         val progressBar = parseHexColorOrNull(studio.progressBarHex) ?: primary
         val selectedTab = parseHexColorOrNull(studio.selectedTabHex) ?: buttonBg
+        val navBar = parseHexColorOrNull(studio.navBarHex) ?: card
 
         val shadowOff = studio.shadowOffsetDp.coerceIn(0f, 5f)
         return NeoBrutalColors(
@@ -342,6 +350,7 @@ object SoniqThemeEngine {
             progressBarColor = progressBar,
             selectedTabBg = selectedTab,
             onSelectedTabBg = accessibleForegroundOn(selectedTab),
+            navBarBg = navBar,
             cornerRadius = studio.cornerRadiusDp.coerceIn(0f, 24f).dp,
             borderWidth = studio.borderWidthDp.coerceIn(0f, 3.5f).dp,
             shadowOffsetX = (shadowOff * 0.8f).dp,
@@ -445,8 +454,11 @@ fun SoniqTheme(
     val neoBrutalColors = remember(themeConfig, systemIsDark) {
         SoniqThemeEngine.resolveNeoBrutalColors(themeConfig, systemIsDark)
     }
-    val typography = remember(themeConfig.typographyOption) {
-        buildSoniqTypography(themeConfig.typographyOption)
+    val resolvedFontStudio = remember(themeConfig.typographyOption, themeConfig.fontStudioSettings) {
+        resolveFontStudio(themeConfig.typographyOption, themeConfig.fontStudioSettings)
+    }
+    val typography = remember(themeConfig.typographyOption, themeConfig.fontStudioSettings) {
+        buildSoniqTypography(themeConfig.typographyOption, themeConfig.fontStudioSettings)
     }
 
     val isDark = neoBrutalColors.isDark
@@ -548,6 +560,7 @@ fun SoniqTheme(
     CompositionLocalProvider(
         LocalThemeConfig provides themeConfig,
         LocalNeoBrutalColors provides neoBrutalColors,
+        LocalFontStudio provides resolvedFontStudio,
         LocalLiquidGlassTheme provides liquidGlassTheme,
         LocalDensity provides customDensity
     ) {

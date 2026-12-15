@@ -30,20 +30,30 @@
             android:label="@string/app_name"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
             android:windowSoftInputMode="adjustResize"
-            android:theme="@style/Theme.MyApplication">
+            android:theme="@style/Theme.MyApplication" />
+
+        <!-- Activity Aliases for all 13 Adaptive App Icon Variants -->
+        <!-- MainActivity stays permanently enabled; launcher icons toggle strictly between these 13 aliases. -->
+        <activity-alias
+            android:name=".IconOriginalSoniq"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:roundIcon="@mipmap/ic_launcher_round"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity>
+        </activity-alias>
 
-        <!-- Activity Aliases for the 10 App Icon Variations -->
         <activity-alias
             android:name=".IconAmoledBlack"
             android:enabled="false"
             android:exported="true"
-            android:icon="@drawable/ic_soniq_icon_amoled"
-            android:roundIcon="@drawable/ic_soniq_icon_amoled"
+            android:icon="@mipmap/ic_launcher_amoled"
+            android:roundIcon="@mipmap/ic_launcher_amoled"
             android:label="@string/app_name"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -56,8 +66,8 @@
             android:name=".IconPureWhite"
             android:enabled="false"
             android:exported="true"
-            android:icon="@drawable/ic_soniq_icon_pure_white"
-            android:roundIcon="@drawable/ic_soniq_icon_pure_white"
+            android:icon="@mipmap/ic_launcher_pure_white"
+            android:roundIcon="@mipmap/ic_launcher_pure_white"
             android:label="@string/app_name"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -70,8 +80,8 @@
             android:name=".IconElectricBlue"
             android:enabled="false"
             android:exported="true"
-            android:icon="@drawable/ic_soniq_icon_electric_blue"
-            android:roundIcon="@drawable/ic_soniq_icon_electric_blue"
+            android:icon="@mipmap/ic_launcher_electric_blue"
+            android:roundIcon="@mipmap/ic_launcher_electric_blue"
             android:label="@string/app_name"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -84,8 +94,8 @@
             android:name=".IconPurpleNeon"
             android:enabled="false"
             android:exported="true"
-            android:icon="@drawable/ic_soniq_icon_purple_neon"
-            android:roundIcon="@drawable/ic_soniq_icon_purple_neon"
+            android:icon="@mipmap/ic_launcher_purple_neon"
+            android:roundIcon="@mipmap/ic_launcher_purple_neon"
             android:label="@string/app_name"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -98,8 +108,8 @@
             android:name=".IconRed"
             android:enabled="false"
             android:exported="true"
-            android:icon="@drawable/ic_soniq_icon_red"
-            android:roundIcon="@drawable/ic_soniq_icon_red"
+            android:icon="@mipmap/ic_launcher_red"
+            android:roundIcon="@mipmap/ic_launcher_red"
             android:label="@string/app_name"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -112,8 +122,8 @@
             android:name=".IconMinimalWhite"
             android:enabled="false"
             android:exported="true"
-            android:icon="@drawable/ic_soniq_icon_minimal_white"
-            android:roundIcon="@drawable/ic_soniq_icon_minimal_white"
+            android:icon="@mipmap/ic_launcher_minimal_white"
+            android:roundIcon="@mipmap/ic_launcher_minimal_white"
             android:label="@string/app_name"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -126,8 +136,8 @@
             android:name=".IconMinimalBlack"
             android:enabled="false"
             android:exported="true"
-            android:icon="@drawable/ic_soniq_icon_minimal_black"
-            android:roundIcon="@drawable/ic_soniq_icon_minimal_black"
+            android:icon="@mipmap/ic_launcher_minimal_black"
+            android:roundIcon="@mipmap/ic_launcher_minimal_black"
             android:label="@string/app_name"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -140,8 +150,8 @@
             android:name=".IconGradient"
             android:enabled="false"
             android:exported="true"
-            android:icon="@drawable/ic_soniq_icon_gradient"
-            android:roundIcon="@drawable/ic_soniq_icon_gradient"
+            android:icon="@mipmap/ic_launcher_gradient"
+            android:roundIcon="@mipmap/ic_launcher_gradient"
             android:label="@string/app_name"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -154,8 +164,50 @@
             android:name=".IconBrutalist"
             android:enabled="false"
             android:exported="true"
-            android:icon="@drawable/ic_soniq_icon_brutalist"
-            android:roundIcon="@drawable/ic_soniq_icon_brutalist"
+            android:icon="@mipmap/ic_launcher_brutalist"
+            android:roundIcon="@mipmap/ic_launcher_brutalist"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".IconNeonCyber"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_neon_cyber"
+            android:roundIcon="@mipmap/ic_launcher_neon_cyber"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".IconPremiumDark"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_premium_dark"
+            android:roundIcon="@mipmap/ic_launcher_premium_dark"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".IconRetroSoniq"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_retro_soniq"
+            android:roundIcon="@mipmap/ic_launcher_retro_soniq"
             android:label="@string/app_name"
             android:targetActivity=".MainActivity">
             <intent-filter>

@@ -52,13 +52,14 @@ import androidx.compose.ui.unit.sp
 import com.example.data.model.Track
 import com.example.data.model.UserOverrideDecision
 import com.example.ui.components.AddToPlaylistDialog
+import com.example.ui.components.FastTrackItemRow
 import com.example.ui.components.ManualArtworkEditorDialog
 import com.example.ui.components.NeoBrutalCard
 import com.example.ui.components.NeoBrutalFilterChip
 import com.example.ui.components.NeoBrutalIconButton
 import com.example.ui.components.NeoBrutalPillBadge
-import com.example.ui.components.SoniqArtworkImage
-import com.example.ui.components.TrackItemRow
+import com.example.ui.components.SoniqTrackThumbnail
+import com.example.ui.components.TrackRowActions
 import com.example.ui.components.neoBrutalSurface
 import com.example.ui.theme.neoBrutal
 import com.example.ui.viewmodel.SoniqViewModel
@@ -74,7 +75,6 @@ fun SearchScreen(
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val selectedCategoryIndex by viewModel.searchCategoryIndex.collectAsStateWithLifecycle()
     val searchResults by viewModel.searchResults.collectAsStateWithLifecycle()
-    val nowPlaying by viewModel.nowPlayingMeta.collectAsStateWithLifecycle()
 
     // Strictly offline local categories — NO Videos tab
     val categories = remember { listOf("All", "Songs", "Albums", "Artists", "Playlists", "Folders", "Lyrics") }
@@ -89,6 +89,21 @@ fun SearchScreen(
     val matchingPlaylists = searchResults.playlists
     val matchingFolders = searchResults.folders
     val hasAnyResults = searchResults.hasAnyResults
+
+    val searchRowActions = remember(viewModel, matchingSongs) {
+        TrackRowActions(
+            onPlayTrack = { _, idx -> viewModel.playTrackList(matchingSongs, idx) },
+            onToggleFavorite = { viewModel.toggleFavorite(it) },
+            onAddToQueue = { viewModel.addToQueue(it) },
+            onPlayNext = { viewModel.playNext(it) },
+            onAddToPlaylist = { addToPlaylistTrack = it },
+            onDownload = { viewModel.downloadTrack(it) },
+            onRemoveDownload = { viewModel.removeDownload(it.id) },
+            onEditArtwork = { editingArtworkTrack = it },
+            onMarkAsRingtone = { viewModel.markTrackClassification(it, UserOverrideDecision.MARK_RINGTONE) },
+            onExcludeFromLibrary = { viewModel.markTrackClassification(it, UserOverrideDecision.EXCLUDE_MANUAL) }
+        )
+    }
 
     LazyColumn(
         modifier = modifier
@@ -265,32 +280,21 @@ fun SearchScreen(
                     key = { _, track -> "song_${track.id}" },
                     contentType = { _, _ -> "track_row" }
                 ) { idx, track ->
+                    val nowPlaying by viewModel.nowPlayingMeta.collectAsStateWithLifecycle()
                     val isCurrent = nowPlaying.currentTrack?.id == track.id
-                    TrackItemRow(
+                    FastTrackItemRow(
                         track = track,
+                        index = idx,
                         isCurrentTrack = isCurrent,
                         isPlaying = isCurrent && nowPlaying.isPlaying,
-                        onClick = { viewModel.playTrackList(matchingSongs, idx) },
-                        onToggleFavorite = { viewModel.toggleFavorite(track) },
-                        onAddToQueue = { viewModel.addToQueue(track) },
-                        onPlayNext = { viewModel.playNext(track) },
-                        onAddToPlaylist = { addToPlaylistTrack = track },
-                        onDownload = { viewModel.downloadTrack(track) },
-                        onRemoveDownload = { viewModel.removeDownload(track.id) },
-                        onEditArtwork = { editingArtworkTrack = it },
-                        onMarkAsRingtone = {
-                            viewModel.markTrackClassification(it, UserOverrideDecision.MARK_RINGTONE)
-                        },
-                        onExcludeFromLibrary = {
-                            viewModel.markTrackClassification(it, UserOverrideDecision.EXCLUDE_MANUAL)
-                        }
+                        actions = searchRowActions
                     )
                 }
             }
 
             // Matching Albums Section
             if (matchingAlbums.isNotEmpty()) {
-                item {
+                item(key = "hdr_albums", contentType = "section_header") {
                     NeoBrutalPillBadge(
                         text = "Albums",
                         backgroundColor = neo.yellow,
@@ -320,14 +324,13 @@ fun SearchScreen(
                                 .padding(12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            SoniqArtworkImage(
-                                model = album.coverUrl,
+                            SoniqTrackThumbnail(
+                                coverUrl = album.coverUrl,
                                 contentDescription = album.title,
-                                targetSizePx = 128,
+                                sizeDp = 50.dp,
                                 borderColor = neo.border,
                                 borderWidth = 1.8.dp,
-                                clipToShape = false,
-                                modifier = Modifier.size(50.dp)
+                                targetSizePx = 128
                             )
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {

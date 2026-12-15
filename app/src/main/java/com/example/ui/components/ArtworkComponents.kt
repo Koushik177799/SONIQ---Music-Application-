@@ -42,7 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size as ComposeSize
 import androidx.compose.ui.graphics.Color
@@ -155,16 +155,19 @@ fun SoniqArtworkImage(
         .then(if (clipToShape) Modifier.clip(shape) else Modifier)
         .then(
             if (borderColor != Color.Unspecified && borderWidth > 0.dp) {
-                Modifier.drawWithContent {
-                    drawContent()
+                Modifier.drawWithCache {
                     val bw = borderWidth.toPx()
                     val half = bw * 0.5f
-                    drawRect(
-                        color = borderColor,
-                        topLeft = Offset(half, half),
-                        size = ComposeSize((size.width - bw).coerceAtLeast(0f), (size.height - bw).coerceAtLeast(0f)),
-                        style = Stroke(width = bw)
-                    )
+                    val stroke = Stroke(width = bw)
+                    onDrawWithContent {
+                        drawContent()
+                        drawRect(
+                            color = borderColor,
+                            topLeft = Offset(half, half),
+                            size = ComposeSize((size.width - bw).coerceAtLeast(0f), (size.height - bw).coerceAtLeast(0f)),
+                            style = stroke
+                        )
+                    }
                 }
             } else {
                 Modifier
@@ -202,6 +205,80 @@ fun SoniqArtworkImage(
             painter = fallbackPainter,
             contentDescription = contentDescription ?: "SONIQ Audio",
             modifier = baseModifier,
+            contentScale = ContentScale.Crop
+        )
+    }
+}
+
+/**
+ * Strictly-skippable thumbnail Composable for LazyColumn / LazyVerticalGrid rows.
+ * Accepts ONLY immutable/primitive parameters (String, Dp, Color, Int — zero `Any?`) so Compose
+ * guarantees 100% skippability during high-velocity 90/120Hz scrolling.
+ */
+@Composable
+fun SoniqTrackThumbnail(
+    coverUrl: String,
+    contentDescription: String,
+    sizeDp: Dp,
+    borderColor: Color,
+    borderWidth: Dp,
+    targetSizePx: Int = 128,
+    modifier: Modifier = Modifier
+) {
+    val isDark = MaterialTheme.neoBrutal.isDark
+    val fallbackPainter = if (isDark) DarkFallbackPainter else LightFallbackPainter
+
+    val framedModifier = modifier
+        .size(sizeDp)
+        .then(
+            if (borderColor != Color.Unspecified && borderWidth > 0.dp) {
+                Modifier.drawWithCache {
+                    val bw = borderWidth.toPx()
+                    val half = bw * 0.5f
+                    val stroke = Stroke(width = bw)
+                    onDrawWithContent {
+                        drawContent()
+                        drawRect(
+                            color = borderColor,
+                            topLeft = Offset(half, half),
+                            size = ComposeSize((size.width - bw).coerceAtLeast(0f), (size.height - bw).coerceAtLeast(0f)),
+                            style = stroke
+                        )
+                    }
+                }
+            } else {
+                Modifier
+            }
+        )
+
+    if (coverUrl.isNotBlank()) {
+        val context = LocalContext.current
+        val safePx = targetSizePx.coerceIn(64, 512)
+        val request = remember(context, coverUrl, safePx) {
+            ImageRequest.Builder(context)
+                .data(coverUrl)
+                .size(Size(safePx, safePx))
+                .precision(Precision.INEXACT)
+                .allowRgb565(true)
+                .crossfade(false)
+                .memoryCacheKey("${coverUrl}_$safePx")
+                .diskCacheKey(coverUrl)
+                .build()
+        }
+        AsyncImage(
+            model = request,
+            contentDescription = contentDescription,
+            modifier = framedModifier,
+            placeholder = fallbackPainter,
+            error = fallbackPainter,
+            fallback = fallbackPainter,
+            contentScale = ContentScale.Crop
+        )
+    } else {
+        Image(
+            painter = fallbackPainter,
+            contentDescription = contentDescription,
+            modifier = framedModifier,
             contentScale = ContentScale.Crop
         )
     }

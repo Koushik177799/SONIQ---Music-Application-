@@ -46,7 +46,8 @@ import com.example.data.model.Track
 import com.example.ui.components.NeoBrutalCard
 import com.example.ui.components.NeoBrutalIconButton
 import com.example.ui.components.NeoBrutalPillBadge
-import com.example.ui.components.SoniqArtworkImage
+import com.example.ui.components.SoniqTrackThumbnail
+import com.example.ui.theme.fontStudio
 import com.example.ui.theme.neoBrutal
 import com.example.ui.viewmodel.SoniqViewModel
 
@@ -192,18 +193,16 @@ fun QueueSheet(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Box(
-                                    modifier = Modifier
-                                        .size(50.dp)
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .border(1.8.dp, neo.border, RoundedCornerShape(4.dp)),
+                                    modifier = Modifier.size(50.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    SoniqArtworkImage(
-                                        artworkUri = track.coverUrl,
+                                    SoniqTrackThumbnail(
+                                        coverUrl = track.coverUrl,
                                         contentDescription = track.title,
-                                        modifier = Modifier.size(50.dp),
-                                        shape = RoundedCornerShape(4.dp),
-                                        targetSizePx = 144
+                                        sizeDp = 50.dp,
+                                        borderColor = neo.border,
+                                        borderWidth = 1.8.dp,
+                                        targetSizePx = 128
                                     )
                                     if (isPlayingThis && nowPlaying.isPlaying) {
                                         Box(
@@ -224,6 +223,7 @@ fun QueueSheet(
 
                                 Spacer(modifier = Modifier.width(12.dp))
 
+                                val fonts = MaterialTheme.fontStudio
                                 Column(
                                     modifier = Modifier
                                         .weight(1f)
@@ -232,20 +232,14 @@ fun QueueSheet(
                                 ) {
                                     Text(
                                         text = track.title,
-                                        style = MaterialTheme.typography.bodyMedium.copy(
-                                            fontWeight = FontWeight.ExtraBold,
-                                            fontSize = 15.sp
-                                        ),
+                                        style = fonts.trackTitleStyle,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         color = if (isPlayingThis) neo.buttonBg else neo.textPrimary
                                     )
                                     Text(
                                         text = track.artist,
-                                        style = MaterialTheme.typography.bodySmall.copy(
-                                            fontSize = 12.5.sp,
-                                            fontWeight = FontWeight.Medium
-                                        ),
+                                        style = fonts.trackSubtitleStyle,
                                         color = neo.textSecondary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis

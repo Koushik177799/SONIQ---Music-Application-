@@ -99,7 +99,7 @@ enum class NavigationBarStyle(val displayName: String) {
 }
 
 enum class CustomAppIcon(val displayName: String, val colorHex: Long) {
-    ORIGINAL_SONIQ("Original SONIQ", 0xFF00D2FF),
+    ORIGINAL_SONIQ("Original SONIQ", 0xFFE12626),
     AMOLED_BLACK("AMOLED Black", 0xFF000000),
     PURE_WHITE("Pure White", 0xFFFFFFFF),
     ELECTRIC_BLUE("Electric Blue", 0xFF0070F3),
@@ -108,7 +108,10 @@ enum class CustomAppIcon(val displayName: String, val colorHex: Long) {
     MINIMAL_WHITE("Minimal White", 0xFFF8FAFC),
     MINIMAL_BLACK("Minimal Black", 0xFF18181B),
     GRADIENT_EDITION("Gradient Edition", 0xFFFF007A),
-    BRUTALIST_EDITION("Brutalist Edition", 0xFFFACC15)
+    BRUTALIST_EDITION("KOMI Brutalist", 0xFFFACC15),
+    NEON_CYBER("Neon Cyber", 0xFF00F0FF),
+    PREMIUM_DARK("Premium Dark", 0xFF1F2937),
+    RETRO_SONIQ("Retro SONIQ", 0xFFE76F51)
 }
 
 enum class VisualizerType(val displayName: String) {
@@ -262,6 +265,7 @@ data class PlayerSettings(
     val iconCustomization: IconCustomizationSettings = IconCustomizationSettings(),
     val granularAnimations: GranularAnimationSettings = GranularAnimationSettings(),
     val displayCustomization: DisplayCustomizationSettings = DisplayCustomizationSettings(),
+    val fontStudioSettings: FontStudioSettings = FontStudioSettings(),
     val activeProfileId: String? = null,
     val savedProfiles: List<CustomizationProfile> = emptyList(),
     val showPlaybackNotifications: Boolean = true,

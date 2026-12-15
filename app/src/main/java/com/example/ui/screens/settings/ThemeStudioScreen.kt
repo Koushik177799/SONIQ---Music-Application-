@@ -60,6 +60,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.AppThemePreset
 import com.example.data.model.CURATED_STUDIO_PALETTES
 import com.example.data.model.CustomThemeStudioData
+import com.example.data.model.ThemeCategory
 import com.example.data.model.ThemeColorSlot
 import com.example.ui.components.NeoBrutalCard
 import com.example.ui.components.NeoBrutalFilterChip
@@ -90,9 +91,15 @@ fun ThemeStudioScreen(
     val settings by viewModel.playerSettings.collectAsStateWithLifecycle()
     val studio = settings.activeCustomTheme
 
+    var selectedCategory by remember { mutableStateOf<ThemeCategory?>(null) } // null = All
     var selectedSlot by remember { mutableStateOf(ThemeColorSlot.PRIMARY) }
     val currentHex = studio.getSlotHex(selectedSlot)
     var hexInput by remember(selectedSlot, currentHex) { mutableStateOf(currentHex) }
+
+    val visiblePresets = remember(selectedCategory) {
+        if (selectedCategory == null) AppThemePreset.entries
+        else AppThemePreset.entries.filter { it.category == selectedCategory }
+    }
 
     var showSaveDialog by remember { mutableStateOf(false) }
     var saveNameDraft by remember { mutableStateOf("") }
@@ -120,7 +127,7 @@ fun ThemeStudioScreen(
         item(key = "ts_header") {
             StudioSubScreenHeader(
                 title = "THEME STUDIO",
-                subtitle = "15 App Themes & 13-Color Live Customizer",
+                subtitle = "${AppThemePreset.entries.size} App Themes & ${ThemeColorSlot.entries.size}-Color Live Customizer",
                 onBack = onBack,
                 backTag = "theme_studio_back_btn"
             )
@@ -246,9 +253,15 @@ fun ThemeStudioScreen(
                         )
                     }
 
-                    // Selected Tab preview strip
+                    // Selected Tab & Navigation Bar preview strip
+                    val previewNavBg = if (neo.navBarBg != Color.Unspecified) neo.navBarBg else neo.card
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(neo.cornerRadius))
+                            .background(previewNavBg)
+                            .border(1.2.dp, neo.border, RoundedCornerShape(neo.cornerRadius))
+                            .padding(6.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Box(
@@ -301,7 +314,7 @@ fun ThemeStudioScreen(
             }
         }
 
-        // Section 1: 15 Full App Themes Gallery
+        // Section 1: 25 Full App Themes Gallery with Category Filters
         item(key = "ts_presets") {
             NeoBrutalCard(modifier = Modifier.fillMaxWidth(), cornerRadius = neo.cornerRadius) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -311,11 +324,37 @@ fun ThemeStudioScreen(
                         color = neo.textPrimary
                     )
                     Text(
-                        text = "Each theme transforms surfaces, radii, borders, shadows, progress bars, tabs & accents.",
+                        text = "Each theme transforms backgrounds, cards, nav bar, borders, shadows, progress bars, tabs & accents.",
                         style = MaterialTheme.typography.bodySmall,
                         color = neo.textSecondary
                     )
-                    AppThemePreset.entries.chunked(2).forEach { pair ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        NeoBrutalFilterChip(
+                            label = "All (${AppThemePreset.entries.size})",
+                            isSelected = selectedCategory == null,
+                            selectedBackgroundColor = neo.buttonBg,
+                            selectedTextColor = neo.onButtonBg,
+                            onClick = { selectedCategory = null },
+                            modifier = Modifier.testTag("theme_cat_all")
+                        )
+                        ThemeCategory.entries.forEach { cat ->
+                            val count = remember(cat) { AppThemePreset.entries.count { it.category == cat } }
+                            NeoBrutalFilterChip(
+                                label = "${cat.displayName} ($count)",
+                                isSelected = selectedCategory == cat,
+                                selectedBackgroundColor = neo.yellow,
+                                selectedTextColor = neo.onYellow,
+                                onClick = { selectedCategory = cat },
+                                modifier = Modifier.testTag("theme_cat_${cat.name.lowercase()}")
+                            )
+                        }
+                    }
+                    visiblePresets.chunked(2).forEach { pair ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -400,7 +439,7 @@ fun ThemeStudioScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "13-COLOR CUSTOM EDITOR",
+                            text = "${ThemeColorSlot.entries.size}-COLOR CUSTOM EDITOR",
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
                             color = neo.textPrimary
                         )

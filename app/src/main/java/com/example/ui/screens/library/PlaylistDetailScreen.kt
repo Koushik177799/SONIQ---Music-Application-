@@ -56,12 +56,14 @@ import androidx.compose.ui.unit.sp
 import com.example.data.model.Playlist
 import com.example.data.model.Track
 import com.example.ui.components.AddToPlaylistDialog
+import com.example.ui.components.FastTrackItemRow
 import com.example.ui.components.ManualArtworkEditorDialog
 import com.example.ui.components.NeoBrutalCard
 import com.example.ui.components.NeoBrutalIconButton
 import com.example.ui.components.NeoBrutalPillBadge
 import com.example.ui.components.SoniqArtworkImage
-import com.example.ui.components.TrackItemRow
+import com.example.ui.components.SoniqTrackThumbnail
+import com.example.ui.components.TrackRowActions
 import com.example.ui.theme.neoBrutal
 import com.example.ui.viewmodel.SoniqViewModel
 
@@ -75,17 +77,12 @@ fun PlaylistDetailScreen(
     BackHandler { onBack() }
 
     val neo = MaterialTheme.neoBrutal
-    val allTracks: List<Track> by viewModel.allTracks.collectAsStateWithLifecycle()
-    val playlists: List<Playlist> by viewModel.playlists.collectAsStateWithLifecycle()
-    val playlistTracks: List<Track> = remember(allTracks, playlist.trackIdsJson) {
+    val trackById by viewModel.trackByIdMap.collectAsStateWithLifecycle()
+    val playlistTracks: List<Track> = remember(trackById, playlist.trackIdsJson) {
         val trackIds = viewModel.repository.parseTrackIds(playlist.trackIdsJson)
-        if (trackIds.isEmpty() || allTracks.isEmpty()) emptyList()
-        else {
-            val byId = allTracks.associateBy { it.id }
-            trackIds.mapNotNull { byId[it] }
-        }
+        if (trackIds.isEmpty() || trackById.isEmpty()) emptyList()
+        else trackIds.mapNotNull { trackById[it] }
     }
-    val nowPlaying by viewModel.nowPlayingMeta.collectAsStateWithLifecycle()
 
     var showExportDialog by remember { mutableStateOf(false) }
     var exportJsonContent by remember { mutableStateOf("") }
@@ -354,6 +351,28 @@ fun PlaylistDetailScreen(
                 }
             }
         } else {
+            val playlistRowActions = remember(viewModel, playlist.id, playlist.isSmart, playlistTracks) {
+                TrackRowActions(
+                    onPlayTrack = { _, idx -> viewModel.playTrackList(playlistTracks, idx) },
+                    onToggleFavorite = { viewModel.toggleFavorite(it) },
+                    onAddToQueue = { viewModel.addToQueue(it) },
+                    onPlayNext = { viewModel.playNextInQueue(it) },
+                    onAddToPlaylist = { addToPlaylistTrack = it },
+                    onDownload = { viewModel.downloadTrack(it) },
+                    onRemoveDownload = { viewModel.removeDownload(it.id) },
+                    onEditArtwork = { editingArtworkTrack = it },
+                    onMoveUp = if (!playlist.isSmart) {
+                        { idx -> if (idx > 0) viewModel.reorderPlaylistTracks(playlist.id, idx, idx - 1) }
+                    } else null,
+                    onMoveDown = if (!playlist.isSmart) {
+                        { idx -> if (idx < playlistTracks.lastIndex) viewModel.reorderPlaylistTracks(playlist.id, idx, idx + 1) }
+                    } else null,
+                    onHideTrack = if (!playlist.isSmart) {
+                        { t -> viewModel.removeTrackFromPlaylist(playlist.id, t.id) }
+                    } else null,
+                    hideTrackLabel = "Remove from Playlist"
+                )
+            }
             LazyColumn(
                 modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(bottom = 170.dp),
@@ -364,38 +383,22 @@ fun PlaylistDetailScreen(
                     key = { index, t -> "${t.id}_$index" },
                     contentType = { _, _ -> "track_row" }
                 ) { index, track ->
+                    val nowPlaying by viewModel.nowPlayingMeta.collectAsStateWithLifecycle()
                     val isCurrent = nowPlaying.currentTrack?.id == track.id
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        TrackItemRow(
-                            track = track,
-                            isCurrentTrack = isCurrent,
-                            isPlaying = isCurrent && nowPlaying.isPlaying,
-                            onClick = { viewModel.playTrackList(playlistTracks, index) },
-                            onToggleFavorite = { viewModel.toggleFavorite(track) },
-                            onAddToQueue = { viewModel.addToQueue(track) },
-                            onPlayNext = { viewModel.playNextInQueue(track) },
-                            onAddToPlaylist = { addToPlaylistTrack = track },
-                            onDownload = { viewModel.downloadTrack(track) },
-                            onRemoveDownload = { viewModel.removeDownload(track.id) },
-                            onEditArtwork = { editingArtworkTrack = it },
-                            onMoveUp = if (!playlist.isSmart && index > 0) {
-                                { viewModel.reorderPlaylistTracks(playlist.id, index, index - 1) }
-                            } else null,
-                            onMoveDown = if (!playlist.isSmart && index < playlistTracks.lastIndex) {
-                                { viewModel.reorderPlaylistTracks(playlist.id, index, index + 1) }
-                            } else null,
-                            onHideTrack = if (!playlist.isSmart) {
-                                { viewModel.removeTrackFromPlaylist(playlist.id, track.id) }
-                            } else null,
-                            hideTrackLabel = "Remove from Playlist"
-                        )
-                    }
+                    FastTrackItemRow(
+                        track = track,
+                        index = index,
+                        isCurrentTrack = isCurrent,
+                        isPlaying = isCurrent && nowPlaying.isPlaying,
+                        actions = playlistRowActions
+                    )
                 }
             }
         }
     }
 
     addToPlaylistTrack?.let { track ->
+        val playlists by viewModel.playlists.collectAsStateWithLifecycle()
         AddToPlaylistDialog(
             track = track,
             playlists = playlists,
@@ -504,6 +507,7 @@ fun PlaylistDetailScreen(
     }
 
     if (showAddSongsDialog) {
+        val allTracks by viewModel.allTracks.collectAsStateWithLifecycle()
         val nonPlaylistTracks = remember(allTracks, playlistTracks) {
             val existingIds = playlistTracks.map { it.id }.toSet()
             allTracks.filter { it.id !in existingIds }
@@ -547,13 +551,13 @@ fun PlaylistDetailScreen(
                                         .padding(10.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    SoniqArtworkImage(
-                                        model = track.coverUrl,
-                                        contentDescription = null,
-                                        shape = RoundedCornerShape(8.dp),
-                                        modifier = Modifier
-                                            .size(40.dp)
-                                            .border(1.5.dp, neo.border, RoundedCornerShape(8.dp))
+                                    SoniqTrackThumbnail(
+                                        coverUrl = track.coverUrl,
+                                        contentDescription = track.title,
+                                        sizeDp = 40.dp,
+                                        borderColor = neo.border,
+                                        borderWidth = 1.5.dp,
+                                        targetSizePx = 112
                                     )
                                     Spacer(modifier = Modifier.width(10.dp))
                                     Column(modifier = Modifier.weight(1f)) {

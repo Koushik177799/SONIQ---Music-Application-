@@ -126,7 +126,8 @@ object SoniqPerformanceMonitor {
             if (durationMs > budgetMs * 1.05f) {
                 jankyFrames++
             }
-            shouldPublish = forcePublish || (now - lastPublishTimeMs >= PUBLISH_INTERVAL_MS)
+            val hasSubscribers = _metrics.subscriptionCount.value > 0
+            shouldPublish = forcePublish || (hasSubscribers && (now - lastPublishTimeMs >= PUBLISH_INTERVAL_MS))
             snapshot = if (shouldPublish) {
                 lastPublishTimeMs = now
                 buildSnapshotLocked()

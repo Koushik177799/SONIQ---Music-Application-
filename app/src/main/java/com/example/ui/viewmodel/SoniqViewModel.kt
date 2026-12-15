@@ -115,7 +115,25 @@ private data class IndexedTrack(
     val artistLower: String,
     val albumLower: String,
     val folderLower: String,
-    val lyricsLower: String
+    val lyricsLower: String,
+    val genreLower: String
+)
+
+@Immutable
+data class RootShellState(
+    val preferredRefreshRate: RefreshRateOption = RefreshRateOption.AUTO,
+    val animationPerformanceMode: AnimationPerformanceMode = AnimationPerformanceMode.FULL,
+    val isAnimationsEnabled: Boolean = true,
+    val animationIntensity: Float = 1.0f,
+    val isGradientBgEnabled: Boolean = true,
+    val playerTransitions: Boolean = true,
+    val miniPlayerExpansionAnimations: Boolean = true,
+    val accentPrimary: androidx.compose.ui.graphics.Color = com.example.ui.theme.AccentColorTheme.KOMI_RED.primary,
+    val navBarStyle: NavigationBarStyle = NavigationBarStyle.FLOATING_PILL,
+    val navTabOrder: List<String> = listOf("MUSIC", "SEARCH", "PLAYLISTS", "SETTINGS"),
+    val hiddenNavTabs: Set<String> = emptySet(),
+    val navCustomization: com.example.data.model.NavigationCustomizationSettings = com.example.data.model.NavigationCustomizationSettings(),
+    val playerCustomization: com.example.data.model.PlayerCustomizationSettings = com.example.data.model.PlayerCustomizationSettings()
 )
 
 enum class SoniqSubScreen {
@@ -124,6 +142,7 @@ enum class SoniqSubScreen {
     EXCLUDED_FILES,
     SONG_ORDER_MANAGEMENT,
     THEME_STUDIO,
+    FONT_STUDIO,
     HOME_CUSTOMIZATION,
     PLAYER_CUSTOMIZATION,
     LYRICS_CUSTOMIZATION,
@@ -266,12 +285,19 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
                     artistLower = t.artist.lowercase(Locale.US),
                     albumLower = t.album.lowercase(Locale.US),
                     folderLower = t.folderName.lowercase(Locale.US),
-                    lyricsLower = if (t.lyrics.isNotEmpty()) t.lyrics.lowercase(Locale.US) else ""
+                    lyricsLower = if (t.lyrics.isNotEmpty()) t.lyrics.lowercase(Locale.US) else "",
+                    genreLower = t.genre.lowercase(Locale.US)
                 )
             }
         }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    // Pre-built O(1) track lookup map (computed off-Main once when library changes)
+    val trackByIdMap: StateFlow<Map<String, Track>> = allTracks
+        .map { tracks -> tracks.associateBy { it.id } }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
     // Search (Debounced background search using pre-normalized index)
     private val _searchQuery = MutableStateFlow("")
@@ -478,6 +504,130 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
     }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    // Off-Main Home Category Filtering (eliminates O(N) main-thread string concatenation/lowercasing)
+    private val _homeSelectedCategory = MutableStateFlow<String?>(null)
+    val homeSelectedCategory: StateFlow<String?> = _homeSelectedCategory.asStateFlow()
+
+    fun selectHomeCategory(category: String?) {
+        _homeSelectedCategory.value = category
+    }
+
+    val filteredHomeTracks: StateFlow<List<Track>> = combine(
+        sortedHomeTracks,
+        recentlyPlayedTracks,
+        favoriteTracks,
+        _homeSelectedCategory
+    ) { sorted, recent, favs, cat ->
+        when (cat) {
+            null -> sorted
+            "__RECENT__" -> recent
+            "__FAVOURITES__" -> favs
+            else -> {
+                val keywords = when (cat) {
+                    "Romance" -> listOf("romance", "love", "romantic", "ballad", "r&b", "soul")
+                    "Relax" -> listOf("relax", "chill", "acoustic", "ambient", "lofi", "lo-fi", "calm", "jazz")
+                    "Feel good" -> listOf("feel good", "pop", "happy", "funk", "disco", "indie", "upbeat")
+                    "Party" -> listOf("party", "dance", "edm", "hip hop", "hip-hop", "rap", "club", "electronic")
+                    "Rock" -> listOf("rock", "metal", "alternative", "punk", "grunge", "guitar")
+                    else -> listOf(cat.lowercase(Locale.US))
+                }
+                sorted.filter { track ->
+                    val g = track.genre.lowercase(Locale.US)
+                    val t = track.title.lowercase(Locale.US)
+                    val a = track.album.lowercase(Locale.US)
+                    val ar = track.artist.lowercase(Locale.US)
+                    keywords.any { kw -> g.contains(kw) || t.contains(kw) || a.contains(kw) || ar.contains(kw) }
+                }
+            }
+        }
+    }
+        .flowOn(Dispatchers.Default)
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    // Off-Main Library All-Songs Sorting (eliminates O(N log N) sorting on the Main UI thread)
+    private val _librarySortIndex = MutableStateFlow(0) // 0=Title, 1=Artist, 2=Album, 3=Duration, 4=Date Added
+    val librarySortIndex: StateFlow<Int> = _librarySortIndex.asStateFlow()
+
+    private val _librarySortAscending = MutableStateFlow(true)
+    val librarySortAscending: StateFlow<Boolean> = _librarySortAscending.asStateFlow()
+
+    fun setLibrarySort(index: Int, ascending: Boolean = _librarySortAscending.value) {
+        _librarySortIndex.value = index
+        _librarySortAscending.value = ascending
+    }
+
+    fun toggleLibrarySortDirection() {
+        _librarySortAscending.value = !_librarySortAscending.value
+    }
+
+    val sortedLibraryAllTracks: StateFlow<List<Track>> = combine(
+        filteredAllTracks,
+        _librarySortIndex,
+        _librarySortAscending
+    ) { tracks, sortIdx, asc ->
+        if (tracks.size <= 1) return@combine tracks
+        val cmp: Comparator<Track> = when (sortIdx) {
+            1 -> compareBy<Track, String>(String.CASE_INSENSITIVE_ORDER) { it.artist }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.title }
+            2 -> compareBy<Track> { it.durationMs }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.title }
+            3 -> compareBy<Track> { it.dateAdded }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.title }
+            else -> compareBy<Track, String>(String.CASE_INSENSITIVE_ORDER) { it.title }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.artist }
+        }
+        tracks.sortedWith(if (asc) cmp else cmp.reversed())
+    }
+        .flowOn(Dispatchers.Default)
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private fun buildRootThemeConfig(ps: PlayerSettings) = com.example.ui.theme.CustomThemeConfig(
+        uiInterfaceStyle = ps.uiInterfaceStyle,
+        appThemePreset = ps.appThemePreset,
+        customStudioTheme = ps.activeCustomTheme,
+        themePalette = ps.themePalette,
+        accent = ps.accentTheme,
+        typographyOption = ps.typographyOption,
+        backgroundMode = ps.bgTheme,
+        customAccentHex = ps.customAccentHex,
+        customBgHex = ps.customBgHex,
+        customButtonHex = ps.customButtonHex,
+        customIconHex = ps.customIconHex,
+        glassTransparency = ps.glassTransparency,
+        blurIntensity = ps.blurIntensity,
+        displaySettings = ps.displayCustomization,
+        iconSettings = ps.iconCustomization,
+        fontStudioSettings = ps.fontStudioSettings
+    )
+
+    private fun buildRootShellState(ps: PlayerSettings) = RootShellState(
+        preferredRefreshRate = ps.preferredRefreshRate,
+        animationPerformanceMode = ps.animationPerformanceMode,
+        isAnimationsEnabled = ps.isAnimationsEnabled,
+        animationIntensity = ps.animationIntensity,
+        isGradientBgEnabled = ps.isGradientBgEnabled,
+        playerTransitions = ps.granularAnimations.playerTransitions,
+        miniPlayerExpansionAnimations = ps.granularAnimations.miniPlayerExpansionAnimations,
+        accentPrimary = ps.accentTheme.primary,
+        navBarStyle = ps.navBarStyle,
+        navTabOrder = ps.navTabOrder,
+        hiddenNavTabs = ps.hiddenNavTabs,
+        navCustomization = ps.navCustomization,
+        playerCustomization = ps.playerCustomization
+    )
+
+    // Narrowed Root UI State slices so MainActivity NEVER recomposes SoniqTheme or Scaffold on unrelated settings edits
+    val rootThemeConfig: StateFlow<com.example.ui.theme.CustomThemeConfig> = _playerSettings
+        .map { buildRootThemeConfig(it) }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), buildRootThemeConfig(_playerSettings.value))
+
+    val rootShellState: StateFlow<RootShellState> = _playerSettings
+        .map { buildRootShellState(it) }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), buildRootShellState(_playerSettings.value))
+
+    private val _lastIconSwitchResult = MutableStateFlow<com.example.util.IconSwitchResult?>(null)
+    val lastIconSwitchResult: StateFlow<com.example.util.IconSwitchResult?> = _lastIconSwitchResult.asStateFlow()
 
     private val _pendingSystemDeleteRequest = MutableStateFlow<Pair<IntentSender, Track>?>(null)
     val pendingSystemDeleteRequest: StateFlow<Pair<IntentSender, Track>?> = _pendingSystemDeleteRequest.asStateFlow()
@@ -1469,21 +1619,39 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
         persistSettings()
     }
 
-    fun applyAppIcon(variant: AppIconVariant) {
-        AppIconManager.applyIcon(getApplication(), variant)
-        val customIcon = when (variant) {
-            AppIconVariant.ORIGINAL_SONIQ -> CustomAppIcon.ORIGINAL_SONIQ
-            AppIconVariant.AMOLED_BLACK -> CustomAppIcon.AMOLED_BLACK
-            AppIconVariant.PURE_WHITE -> CustomAppIcon.PURE_WHITE
-            AppIconVariant.ELECTRIC_BLUE -> CustomAppIcon.ELECTRIC_BLUE
-            AppIconVariant.PURPLE_NEON -> CustomAppIcon.PURPLE_NEON
-            AppIconVariant.RED_EDITION -> CustomAppIcon.RED_EDITION
-            AppIconVariant.MINIMAL_WHITE -> CustomAppIcon.MINIMAL_WHITE
-            AppIconVariant.MINIMAL_BLACK -> CustomAppIcon.MINIMAL_BLACK
-            AppIconVariant.GRADIENT_EDITION -> CustomAppIcon.GRADIENT_EDITION
-            AppIconVariant.BRUTALIST_EDITION -> CustomAppIcon.BRUTALIST_EDITION
+    fun applyAppIcon(variant: AppIconVariant): com.example.util.IconSwitchResult {
+        val result = AppIconManager.applyIcon(getApplication(), variant)
+        _lastIconSwitchResult.value = result
+        if (result.success) {
+            _playerSettings.value = _playerSettings.value.copy(appIcon = variant.toCustomAppIcon())
+            persistSettings()
         }
-        _playerSettings.value = _playerSettings.value.copy(appIcon = customIcon)
+        return result
+    }
+
+    fun getVerifiedActiveAppIcon(): AppIconVariant {
+        return AppIconManager.getActiveIconVariant(getApplication())
+    }
+
+    fun updateFontStudioSettings(transform: (com.example.data.model.FontStudioSettings) -> com.example.data.model.FontStudioSettings) {
+        _playerSettings.value = _playerSettings.value.copy(
+            fontStudioSettings = transform(_playerSettings.value.fontStudioSettings)
+        )
+        persistSettings()
+    }
+
+    fun applyFontToAllRoles(font: com.example.data.model.SoniqFontFamily) {
+        _playerSettings.value = _playerSettings.value.copy(
+            fontStudioSettings = _playerSettings.value.fontStudioSettings.applyFontToAll(font)
+        )
+        persistSettings()
+    }
+
+    fun resetFontStudio() {
+        _playerSettings.value = _playerSettings.value.copy(
+            fontStudioSettings = com.example.data.model.FontStudioSettings(),
+            typographyOption = AppTypographyOption.INDUSTRIAL_CONDENSED
+        )
         persistSettings()
     }
 
@@ -1758,6 +1926,12 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
             savedProfiles = cur.savedProfiles,
             activeProfileId = profile.id
         )
+        if (imported.appIcon != cur.appIcon) {
+            _lastIconSwitchResult.value = AppIconManager.applyIcon(
+                getApplication(),
+                AppIconVariant.fromCustomAppIcon(imported.appIcon)
+            )
+        }
         persistSettings()
         return true
     }
@@ -1802,6 +1976,12 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
         val cur = _playerSettings.value
         val imported = settingsRepository.importCustomizationJson(cur, rawJson) ?: return false
         _playerSettings.value = imported
+        if (imported.appIcon != cur.appIcon) {
+            _lastIconSwitchResult.value = AppIconManager.applyIcon(
+                getApplication(),
+                AppIconVariant.fromCustomAppIcon(imported.appIcon)
+            )
+        }
         persistSettings()
         return true
     }
@@ -1819,6 +1999,9 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
             savedProfiles = cur.savedProfiles,
             activeProfileId = null
         )
+        if (cur.appIcon != CustomAppIcon.ORIGINAL_SONIQ) {
+            _lastIconSwitchResult.value = AppIconManager.applyIcon(getApplication(), AppIconVariant.ORIGINAL_SONIQ)
+        }
         persistSettings()
     }
 
