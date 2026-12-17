@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -33,6 +34,9 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.model.AnimationPerformanceMode
@@ -53,9 +57,11 @@ import com.example.ui.screens.scanner.DuplicateSongsScreen
 import com.example.ui.screens.scanner.ExcludedFilesScreen
 import com.example.ui.screens.scanner.SmartScannerSettingsScreen
 import com.example.ui.screens.search.SearchScreen
+import com.example.ui.screens.settings.AdvancedPlaybackStudioScreen
 import com.example.ui.screens.settings.AnimationsCustomizationScreen
 import com.example.ui.screens.settings.DisplayAndPerformanceScreen
 import com.example.ui.screens.settings.FontStudioScreen
+import com.example.ui.screens.settings.GestureStudioScreen
 import com.example.ui.screens.settings.HomeCustomizationScreen
 import com.example.ui.screens.settings.IconsPersonalizationScreen
 import com.example.ui.screens.settings.LyricsCustomizationScreen
@@ -65,6 +71,7 @@ import com.example.ui.screens.settings.ProfilesManagerScreen
 import com.example.ui.screens.settings.SettingsScreen
 import com.example.ui.screens.settings.SongOrderManagementScreen
 import com.example.ui.screens.settings.ThemeStudioScreen
+import com.example.ui.screens.settings.VisualizerStudioScreen
 import com.example.ui.theme.LocalAnimationPerformanceMode
 import com.example.ui.theme.SoniqTheme
 import com.example.ui.viewmodel.MainNavDestination
@@ -164,6 +171,18 @@ class MainActivity : ComponentActivity() {
                         option = shellState.preferredRefreshRate
                     )
                 }
+            }
+
+            // Re-evaluate automatic Day/Night Theme Schedule whenever SONIQ returns to foreground
+            val lifecycleOwner = LocalLifecycleOwner.current
+            DisposableEffect(lifecycleOwner, viewModel) {
+                val observer = LifecycleEventObserver { _, event ->
+                    if (event == Lifecycle.Event.ON_RESUME) {
+                        viewModel.refreshScheduledThemeIfNeeded()
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(observer)
+                onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
             }
 
             val animMode = shellState.animationPerformanceMode
@@ -366,6 +385,24 @@ class MainActivity : ComponentActivity() {
                                             }
                                             subScreen == SoniqSubScreen.PROFILES_MANAGER -> {
                                                 ProfilesManagerScreen(
+                                                    viewModel = viewModel,
+                                                    onBack = { viewModel.closeSubScreen() }
+                                                )
+                                            }
+                                            subScreen == SoniqSubScreen.VISUALIZER_STUDIO -> {
+                                                VisualizerStudioScreen(
+                                                    viewModel = viewModel,
+                                                    onBack = { viewModel.closeSubScreen() }
+                                                )
+                                            }
+                                            subScreen == SoniqSubScreen.GESTURE_STUDIO -> {
+                                                GestureStudioScreen(
+                                                    viewModel = viewModel,
+                                                    onBack = { viewModel.closeSubScreen() }
+                                                )
+                                            }
+                                            subScreen == SoniqSubScreen.PLAYBACK_STUDIO -> {
+                                                AdvancedPlaybackStudioScreen(
                                                     viewModel = viewModel,
                                                     onBack = { viewModel.closeSubScreen() }
                                                 )

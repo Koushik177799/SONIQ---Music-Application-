@@ -89,6 +89,9 @@ class MusicPlaybackService : MediaSessionService() {
         var serviceCallback: ServicePlaybackCallback? = null
         var currentServiceInstance: MusicPlaybackService? = null
 
+        @Volatile
+        var publishBluetoothMetadata: Boolean = true
+
         private val _diagnosticsState = MutableStateFlow(MediaSessionDiagnostics())
         val diagnosticsState: StateFlow<MediaSessionDiagnostics> = _diagnosticsState.asStateFlow()
 
@@ -667,20 +670,21 @@ class MusicPlaybackService : MediaSessionService() {
         shareableArtworkUri: Uri?,
         artworkBytes: ByteArray?
     ): MediaMetadata {
+        val exposeMeta = publishBluetoothMetadata
         return MediaMetadata.Builder()
-            .setTitle(track.title)
-            .setDisplayTitle(track.title)
-            .setArtist(track.artist)
-            .setAlbumTitle(track.album)
-            .setAlbumArtist(track.albumArtist.ifBlank { track.artist })
+            .setTitle(if (exposeMeta) track.title else "SONIQ Hi-Fi Playback")
+            .setDisplayTitle(if (exposeMeta) track.title else "SONIQ Hi-Fi Playback")
+            .setArtist(if (exposeMeta) track.artist else "Private Session")
+            .setAlbumTitle(if (exposeMeta) track.album else "SONIQ")
+            .setAlbumArtist(if (exposeMeta) track.albumArtist.ifBlank { track.artist } else "SONIQ")
             .apply {
                 if (track.durationMs > 0L) {
                     setDurationMs(track.durationMs)
                 }
-                if (shareableArtworkUri != null) {
+                if (exposeMeta && shareableArtworkUri != null) {
                     setArtworkUri(shareableArtworkUri)
                 }
-                if (artworkBytes != null && artworkBytes.isNotEmpty()) {
+                if (exposeMeta && artworkBytes != null && artworkBytes.isNotEmpty()) {
                     setArtworkData(artworkBytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
                 }
             }

@@ -148,8 +148,9 @@ fun SyncedLyricsView(
             }
     }
 
-    val lyricsFontFamily = remember(lyricsSettings.fontFamily) {
-        resolveLyricsFontFamily(lyricsSettings.fontFamily)
+    val lyricsFontFamily = remember(lyricsSettings.fontFamily, lyricsSettings.studioFontOverride) {
+        lyricsSettings.studioFontOverride?.let { com.example.ui.theme.resolveSoniqFontFamily(it) }
+            ?: resolveLyricsFontFamily(lyricsSettings.fontFamily)
     }
 
     val lyricsContainerModifier = when (lyricsSettings.backgroundStyle) {
@@ -247,7 +248,13 @@ fun SyncedLyricsView(
     val activeIndex = lyrics.indexOfLast { it.timestampMs <= effectivePositionMs }.coerceAtLeast(0)
     val listState = rememberLazyListState()
 
-    LaunchedEffect(activeIndex, animMode, lyricsSettings.autoScrollEnabled, animateLyrics) {
+    LaunchedEffect(
+        activeIndex,
+        animMode,
+        lyricsSettings.autoScrollEnabled,
+        lyricsSettings.autoScrollSpeed,
+        animateLyrics
+    ) {
         if (lyricsSettings.autoScrollEnabled && activeIndex in lyrics.indices) {
             val targetScroll = (activeIndex - 3).coerceAtLeast(0)
             if (!animateLyrics ||
@@ -257,7 +264,15 @@ fun SyncedLyricsView(
             ) {
                 listState.scrollToItem(targetScroll)
             } else {
-                listState.animateScrollToItem(targetScroll)
+                val speed = lyricsSettings.autoScrollSpeed.coerceIn(0.5f, 2.0f)
+                if (speed >= 1.75f) {
+                    listState.scrollToItem(targetScroll)
+                } else {
+                    if (speed < 0.85f) {
+                        kotlinx.coroutines.delay(((1.0f - speed) * 180L).toLong().coerceAtLeast(0L))
+                    }
+                    listState.animateScrollToItem(targetScroll)
+                }
             }
         }
     }

@@ -93,6 +93,7 @@ fun IconsPersonalizationScreen(
     BackHandler(onBack = onBack)
     val neo = MaterialTheme.neoBrutal
     val settings by viewModel.playerSettings.collectAsStateWithLifecycle()
+    val initialSnapshot = remember { viewModel.playerSettings.value }
     val iconSwitchResult by viewModel.lastIconSwitchResult.collectAsStateWithLifecycle()
     val iconCust = settings.iconCustomization
 
@@ -114,7 +115,12 @@ fun IconsPersonalizationScreen(
                 title = "APP ICON & PERSONALIZATION",
                 subtitle = "${AppIconVariant.entries.size} Adaptive Launcher Icons, Icon Packs & Scaling",
                 onBack = onBack,
-                backTag = "icons_cust_back_btn"
+                backTag = "icons_cust_back_btn",
+                onCancel = {
+                    viewModel.restoreSettingsSnapshot(initialSnapshot)
+                    onBack()
+                },
+                cancelTag = "icons_cust_cancel_btn"
             )
         }
 
@@ -438,6 +444,7 @@ fun AnimationsCustomizationScreen(
     BackHandler(onBack = onBack)
     val neo = MaterialTheme.neoBrutal
     val settings by viewModel.playerSettings.collectAsStateWithLifecycle()
+    val initialSnapshot = remember { viewModel.playerSettings.value }
     val g = settings.granularAnimations
 
     LazyColumn(
@@ -453,7 +460,12 @@ fun AnimationsCustomizationScreen(
                 title = "ANIMATION STUDIO",
                 subtitle = "Performance Modes & Granular Motion Controls",
                 onBack = onBack,
-                backTag = "anim_cust_back_btn"
+                backTag = "anim_cust_back_btn",
+                onCancel = {
+                    viewModel.restoreSettingsSnapshot(initialSnapshot)
+                    onBack()
+                },
+                cancelTag = "anim_cust_cancel_btn"
             )
         }
 
@@ -555,6 +567,7 @@ fun DisplayAndPerformanceScreen(
     BackHandler(onBack = onBack)
     val neo = MaterialTheme.neoBrutal
     val settings by viewModel.playerSettings.collectAsStateWithLifecycle()
+    val initialSnapshot = remember { viewModel.playerSettings.value }
     val disp = settings.displayCustomization
 
     LazyColumn(
@@ -570,7 +583,12 @@ fun DisplayAndPerformanceScreen(
                 title = "DISPLAY & PERFORMANCE",
                 subtitle = "Refresh Rate, Scaling, UI Density & Battery Mode",
                 onBack = onBack,
-                backTag = "display_perf_back_btn"
+                backTag = "display_perf_back_btn",
+                onCancel = {
+                    viewModel.restoreSettingsSnapshot(initialSnapshot)
+                    onBack()
+                },
+                cancelTag = "display_perf_cancel_btn"
             )
         }
 

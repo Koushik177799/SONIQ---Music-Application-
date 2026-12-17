@@ -150,6 +150,9 @@ enum class SoniqSubScreen {
     ICONS_PERSONALIZATION,
     ANIMATIONS_CUSTOMIZATION,
     DISPLAY_PERFORMANCE,
+    VISUALIZER_STUDIO,
+    GESTURE_STUDIO,
+    PLAYBACK_STUDIO,
     PROFILES_MANAGER
 }
 
@@ -580,24 +583,47 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    private fun buildRootThemeConfig(ps: PlayerSettings) = com.example.ui.theme.CustomThemeConfig(
-        uiInterfaceStyle = ps.uiInterfaceStyle,
-        appThemePreset = ps.appThemePreset,
-        customStudioTheme = ps.activeCustomTheme,
-        themePalette = ps.themePalette,
-        accent = ps.accentTheme,
-        typographyOption = ps.typographyOption,
-        backgroundMode = ps.bgTheme,
-        customAccentHex = ps.customAccentHex,
-        customBgHex = ps.customBgHex,
-        customButtonHex = ps.customButtonHex,
-        customIconHex = ps.customIconHex,
-        glassTransparency = ps.glassTransparency,
-        blurIntensity = ps.blurIntensity,
-        displaySettings = ps.displayCustomization,
-        iconSettings = ps.iconCustomization,
-        fontStudioSettings = ps.fontStudioSettings
+    private val _scheduledHour = MutableStateFlow(
+        java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
     )
+
+    fun refreshScheduledThemeIfNeeded(
+        hourOfDay: Int = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+    ) {
+        val clamped = hourOfDay.coerceIn(0, 23)
+        if (_scheduledHour.value != clamped) {
+            _scheduledHour.value = clamped
+        }
+    }
+
+    private fun buildRootThemeConfig(
+        ps: PlayerSettings,
+        hourOfDay: Int = _scheduledHour.value
+    ): com.example.ui.theme.CustomThemeConfig {
+        val effectivePreset = if (ps.themeSchedule.enabled) {
+            ps.themeSchedule.resolvePresetForHour(hourOfDay)
+        } else {
+            ps.appThemePreset
+        }
+        return com.example.ui.theme.CustomThemeConfig(
+            uiInterfaceStyle = ps.uiInterfaceStyle,
+            appThemePreset = effectivePreset,
+            customStudioTheme = ps.activeCustomTheme,
+            themePalette = ps.themePalette,
+            accent = ps.accentTheme,
+            typographyOption = ps.typographyOption,
+            backgroundMode = ps.bgTheme,
+            customAccentHex = ps.customAccentHex,
+            customBgHex = ps.customBgHex,
+            customButtonHex = ps.customButtonHex,
+            customIconHex = ps.customIconHex,
+            glassTransparency = ps.glassTransparency,
+            blurIntensity = ps.blurIntensity,
+            displaySettings = ps.displayCustomization,
+            iconSettings = ps.iconCustomization,
+            fontStudioSettings = ps.fontStudioSettings
+        )
+    }
 
     private fun buildRootShellState(ps: PlayerSettings) = RootShellState(
         preferredRefreshRate = ps.preferredRefreshRate,
@@ -616,10 +642,16 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
     )
 
     // Narrowed Root UI State slices so MainActivity NEVER recomposes SoniqTheme or Scaffold on unrelated settings edits
-    val rootThemeConfig: StateFlow<com.example.ui.theme.CustomThemeConfig> = _playerSettings
-        .map { buildRootThemeConfig(it) }
+    val rootThemeConfig: StateFlow<com.example.ui.theme.CustomThemeConfig> = combine(
+        _playerSettings,
+        _scheduledHour
+    ) { ps, hour -> buildRootThemeConfig(ps, hour) }
         .distinctUntilChanged()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), buildRootThemeConfig(_playerSettings.value))
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5000),
+            buildRootThemeConfig(_playerSettings.value, _scheduledHour.value)
+        )
 
     val rootShellState: StateFlow<RootShellState> = _playerSettings
         .map { buildRootShellState(it) }
@@ -635,10 +667,15 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
     private val _scannerStatusMessage = MutableStateFlow<String?>(null)
     val scannerStatusMessage: StateFlow<String?> = _scannerStatusMessage.asStateFlow()
 
+    private var hasAttemptedResumeRestore = false
+    private val recentSessionTrackIds = ArrayDeque<String>()
+    private var lastPersistedPositionMs = 0L
+
     init {
         MusicPlaybackService.serviceCallback = this
 
         val initialSettings = _playerSettings.value
+        MusicPlaybackService.publishBluetoothMetadata = initialSettings.advancedPlayback.bluetoothShowTrackMeta
         audioEngine.applyInitialDspSettings(
             bassStrength = initialSettings.bassBoostStrength,
             trebleStrength = initialSettings.trebleBoostStrength,
@@ -653,6 +690,69 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
 
         audioEngine.onTrackCompleted = {
             playNextTrack()
+        }
+
+        audioEngine.onHeadphoneConnected = { isBluetooth ->
+            val adv = _playerSettings.value.advancedPlayback
+            val shouldAutoPlay = (isBluetooth && adv.bluetoothAutoPlay) || (!isBluetooth && adv.autoPlayOnHeadphones)
+            if (shouldAutoPlay) {
+                val state = audioEngine.playbackState.value
+                if (!state.isPlaying) {
+                    if (state.currentTrack != null) {
+                        audioEngine.resume(adv.fadeInMs)
+                    } else {
+                        val fallbackList = sortedHomeTracks.value.ifEmpty { allTracks.value }
+                        if (fallbackList.isNotEmpty()) {
+                            playTrackList(fallbackList, 0)
+                        }
+                    }
+                }
+            }
+        }
+
+        audioEngine.onHeadphoneDisconnected = { _ ->
+            val adv = _playerSettings.value.advancedPlayback
+            if (adv.pauseOnHeadphonesDisconnect && audioEngine.playbackState.value.isPlaying) {
+                audioEngine.pause(0)
+                saveResumePositionSnapshot()
+            }
+        }
+
+        // Restore last played track & timestamp cleanly on first library emission
+        viewModelScope.launch {
+            allTracks.collect { tracks ->
+                if (!hasAttemptedResumeRestore && tracks.isNotEmpty()) {
+                    hasAttemptedResumeRestore = true
+                    val adv = _playerSettings.value.advancedPlayback
+                    if (adv.resumePlaybackPosition &&
+                        adv.lastPlayedTrackId.isNotBlank() &&
+                        audioEngine.playbackState.value.currentTrack == null
+                    ) {
+                        val savedTrack = tracks.find { it.id == adv.lastPlayedTrackId }
+                        if (savedTrack != null) {
+                            val queueSource = sortedHomeTracks.value.ifEmpty { tracks }
+                            val idx = queueSource.indexOfFirst { it.id == savedTrack.id }.coerceAtLeast(0)
+                            _queue.value = queueSource
+                            _queueIndex.value = idx
+                            audioEngine.restorePausedTrackPosition(savedTrack, adv.lastPlaybackPositionMs)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Persist playback position every 5s while playing (low overhead)
+        viewModelScope.launch {
+            playbackState.collect { st ->
+                val track = st.currentTrack ?: return@collect
+                if (_playerSettings.value.advancedPlayback.resumePlaybackPosition &&
+                    (kotlin.math.abs(st.currentPositionMs - lastPersistedPositionMs) >= 5000L ||
+                        track.id != _playerSettings.value.advancedPlayback.lastPlayedTrackId)
+                ) {
+                    lastPersistedPositionMs = st.currentPositionMs
+                    saveResumePositionSnapshot(track.id, st.currentPositionMs)
+                }
+            }
         }
 
         // Observe track identity/metadata changes only (never re-parse lyrics on 200ms position ticks)
@@ -760,6 +860,30 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
         }
     }
 
+    private fun saveResumePositionSnapshot(
+        trackId: String = playbackState.value.currentTrack?.id ?: "",
+        positionMs: Long = playbackState.value.currentPositionMs
+    ) {
+        if (trackId.isBlank()) return
+        val cur = _playerSettings.value
+        if (!cur.advancedPlayback.resumePlaybackPosition) return
+        _playerSettings.value = cur.copy(
+            advancedPlayback = cur.advancedPlayback.copy(
+                lastPlayedTrackId = trackId,
+                lastPlaybackPositionMs = positionMs.coerceAtLeast(0L)
+            )
+        )
+        persistSettings()
+    }
+
+    private fun recordRecentSessionId(trackId: String) {
+        recentSessionTrackIds.remove(trackId)
+        recentSessionTrackIds.addLast(trackId)
+        while (recentSessionTrackIds.size > 6) {
+            recentSessionTrackIds.removeFirst()
+        }
+    }
+
     // Playback Controls
     fun playTrackList(tracks: List<Track>, startIndex: Int = 0) {
         if (tracks.isEmpty()) return
@@ -767,7 +891,16 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
         _queue.value = tracks
         _queueIndex.value = clampedIndex
         val track = tracks[clampedIndex]
-        audioEngine.playTrack(track)
+        val adv = _playerSettings.value.advancedPlayback
+        if (adv.repeatBehaviour == com.example.data.model.RepeatBehaviour.SINGLE_TRACK_LOCK &&
+            playbackState.value.repeatMode != RepeatMode.ONE
+        ) {
+            while (playbackState.value.repeatMode != RepeatMode.ONE) {
+                audioEngine.cycleRepeatMode()
+            }
+        }
+        recordRecentSessionId(track.id)
+        audioEngine.playTrack(track, fadeInMs = adv.fadeInMs)
         viewModelScope.launch {
             repository.recordListening(track.id)
             updateStats()
@@ -784,7 +917,9 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
             _queue.value = currentQ
             _queueIndex.value = currentQ.lastIndex
         }
-        audioEngine.playTrack(track)
+        val adv = _playerSettings.value.advancedPlayback
+        recordRecentSessionId(track.id)
+        audioEngine.playTrack(track, fadeInMs = adv.fadeInMs)
         viewModelScope.launch {
             repository.recordListening(track.id)
             updateStats()
@@ -792,7 +927,11 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
     }
 
     fun togglePlayPause() {
-        audioEngine.togglePlayPause()
+        val adv = _playerSettings.value.advancedPlayback
+        if (playbackState.value.isPlaying) {
+            saveResumePositionSnapshot()
+        }
+        audioEngine.togglePlayPause(fadeInMs = adv.fadeInMs, fadeOutMs = adv.fadeOutMs)
     }
 
     fun playNextTrack() {
@@ -800,28 +939,62 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
         if (q.isEmpty()) return
         val isShuffle = playbackState.value.isShuffle
         val repeatMode = playbackState.value.repeatMode
+        val adv = _playerSettings.value.advancedPlayback
 
-        // When repeat mode is OFF, gracefully pause at end of tracklist
-        if (!isShuffle && repeatMode == RepeatMode.OFF && _queueIndex.value >= q.lastIndex) {
-            audioEngine.pause()
+        // Honor STOP_AFTER_QUEUE or RepeatMode.OFF at end of queue
+        if (!isShuffle && _queueIndex.value >= q.lastIndex &&
+            (repeatMode == RepeatMode.OFF || adv.repeatBehaviour == com.example.data.model.RepeatBehaviour.STOP_AFTER_QUEUE)
+        ) {
+            audioEngine.pause(adv.fadeOutMs)
             return
         }
 
+        val currentIdx = _queueIndex.value.coerceIn(0, q.lastIndex)
         val nextIndex = if (isShuffle) {
             if (q.size > 1) {
-                var candidate = (q.indices).random()
-                while (candidate == _queueIndex.value) {
-                    candidate = (q.indices).random()
+                when (adv.shuffleBehaviour) {
+                    com.example.data.model.ShuffleBehaviour.STANDARD -> {
+                        var candidate = q.indices.random()
+                        while (candidate == currentIdx) {
+                            candidate = q.indices.random()
+                        }
+                        candidate
+                    }
+                    com.example.data.model.ShuffleBehaviour.SMART_AVOID_RECENT -> {
+                        val freshIndices = q.indices.filter { idx ->
+                            idx != currentIdx && q[idx].id !in recentSessionTrackIds
+                        }
+                        if (freshIndices.isNotEmpty()) {
+                            freshIndices.random()
+                        } else {
+                            q.indices.filter { it != currentIdx }.random()
+                        }
+                    }
+                    com.example.data.model.ShuffleBehaviour.ALBUM_GROUPED -> {
+                        val currentAlbum = q[currentIdx].album
+                        val nextInAlbum = ((currentIdx + 1) until q.size).firstOrNull {
+                            q[it].album.equals(currentAlbum, ignoreCase = true)
+                        }
+                        if (nextInAlbum != null) {
+                            nextInAlbum
+                        } else {
+                            val otherAlbumIndices = q.indices.filter {
+                                !q[it].album.equals(currentAlbum, ignoreCase = true)
+                            }
+                            if (otherAlbumIndices.isNotEmpty()) otherAlbumIndices.random()
+                            else (currentIdx + 1) % q.size
+                        }
+                    }
                 }
-                candidate
             } else 0
         } else {
-            (_queueIndex.value + 1) % q.size
+            (currentIdx + 1) % q.size
         }
         val safeIndex = nextIndex.coerceIn(0, q.lastIndex)
         _queueIndex.value = safeIndex
         val track = q[safeIndex]
-        audioEngine.playTrack(track)
+        recordRecentSessionId(track.id)
+        audioEngine.playTrack(track, fadeInMs = adv.fadeInMs)
         viewModelScope.launch {
             repository.recordListening(track.id)
             updateStats()
@@ -839,7 +1012,9 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
         val safeIndex = prevIndex.coerceIn(0, q.lastIndex)
         _queueIndex.value = safeIndex
         val track = q[safeIndex]
-        audioEngine.playTrack(track)
+        val adv = _playerSettings.value.advancedPlayback
+        recordRecentSessionId(track.id)
+        audioEngine.playTrack(track, fadeInMs = adv.fadeInMs)
         viewModelScope.launch {
             repository.recordListening(track.id)
             updateStats()
@@ -1245,11 +1420,15 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
 
     // Sleep Timer
     fun startSleepTimer(minutes: Int) {
-        audioEngine.startSleepTimer(minutes)
+        audioEngine.startSleepTimer(minutes, _playerSettings.value.advancedPlayback.sleepTimerFadeOut)
         _playerSettings.value = _playerSettings.value.copy(
             isSleepTimerActive = true,
             sleepTimerRemainingMinutes = minutes
         )
+    }
+
+    fun startDefaultSleepTimer() {
+        startSleepTimer(_playerSettings.value.advancedPlayback.sleepTimerDefaultMinutes.coerceIn(1, 240))
     }
 
     fun setSleepTimer(minutes: Int) = startSleepTimer(minutes)
@@ -1896,6 +2075,85 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
             showNotificationArtwork = showNotificationArtwork
         )
         persistSettings()
+    }
+
+    fun updateThemeSchedule(
+        transform: (com.example.data.model.ThemeScheduleSettings) -> com.example.data.model.ThemeScheduleSettings
+    ) {
+        _playerSettings.value = _playerSettings.value.copy(
+            themeSchedule = transform(_playerSettings.value.themeSchedule)
+        )
+        persistSettings()
+    }
+
+    fun updateVisualizerCustomization(
+        transform: (com.example.data.model.VisualizerCustomizationSettings) -> com.example.data.model.VisualizerCustomizationSettings
+    ) {
+        _playerSettings.value = _playerSettings.value.copy(
+            visualizerCustomization = transform(_playerSettings.value.visualizerCustomization)
+        )
+        persistSettings()
+    }
+
+    fun updateGestureCustomization(
+        transform: (com.example.data.model.GestureCustomizationSettings) -> com.example.data.model.GestureCustomizationSettings
+    ) {
+        _playerSettings.value = _playerSettings.value.copy(
+            gestureCustomization = transform(_playerSettings.value.gestureCustomization)
+        )
+        persistSettings()
+    }
+
+    fun updateAdvancedPlayback(
+        transform: (com.example.data.model.AdvancedPlaybackSettings) -> com.example.data.model.AdvancedPlaybackSettings
+    ) {
+        val updated = transform(_playerSettings.value.advancedPlayback)
+        MusicPlaybackService.publishBluetoothMetadata = updated.bluetoothShowTrackMeta
+        _playerSettings.value = _playerSettings.value.copy(advancedPlayback = updated)
+        persistSettings()
+    }
+
+    /**
+     * Reverts live studio edits back to a captured snapshot (Cancel button behavior),
+     * preserving saved themes, profiles, library scan rules, and custom song order.
+     */
+    fun restoreSettingsSnapshot(snapshot: PlayerSettings) {
+        val cur = _playerSettings.value
+        _playerSettings.value = snapshot.copy(
+            savedCustomThemes = cur.savedCustomThemes,
+            savedProfiles = cur.savedProfiles,
+            smartScannerSettings = cur.smartScannerSettings,
+            customSongOrderIds = cur.customSongOrderIds,
+            songLyricsOffsets = cur.songLyricsOffsets
+        )
+        MusicPlaybackService.publishBluetoothMetadata = snapshot.advancedPlayback.bluetoothShowTrackMeta
+        if (snapshot.appIcon != cur.appIcon) {
+            _lastIconSwitchResult.value = AppIconManager.applyIcon(
+                getApplication(),
+                AppIconVariant.fromCustomAppIcon(snapshot.appIcon)
+            )
+        }
+        persistSettings()
+    }
+
+    fun executeGestureAction(
+        action: com.example.data.model.GestureAction,
+        onShowTrackInfo: () -> Unit = {},
+        onOpenLyrics: () -> Unit = {}
+    ) {
+        when (action) {
+            com.example.data.model.GestureAction.NEXT_TRACK -> playNextTrack()
+            com.example.data.model.GestureAction.PREVIOUS_TRACK -> playPreviousTrack()
+            com.example.data.model.GestureAction.TOGGLE_PLAY_PAUSE -> togglePlayPause()
+            com.example.data.model.GestureAction.TOGGLE_FAVORITE -> {
+                playbackState.value.currentTrack?.let { toggleFavorite(it) }
+            }
+            com.example.data.model.GestureAction.SHOW_TRACK_INFO -> onShowTrackInfo()
+            com.example.data.model.GestureAction.MINIMIZE_PLAYER -> closeFullPlayer()
+            com.example.data.model.GestureAction.OPEN_LYRICS -> onOpenLyrics()
+            com.example.data.model.GestureAction.OPEN_QUEUE -> openQueueSheet()
+            com.example.data.model.GestureAction.DISABLED -> Unit
+        }
     }
 
     // ── Customization Profiles & Export / Import ───────────────────────────────

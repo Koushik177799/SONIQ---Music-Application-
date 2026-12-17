@@ -34,7 +34,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,6 +47,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -84,6 +88,7 @@ fun FontStudioScreen(
     val neo = MaterialTheme.neoBrutal
     val resolvedFonts = MaterialTheme.fontStudio
     val settings by viewModel.playerSettings.collectAsStateWithLifecycle()
+    val initialSnapshot = remember { viewModel.playerSettings.value }
     val studio = settings.fontStudioSettings
 
     var selectedRole by remember { mutableStateOf(FontRoleTarget.APP_WIDE) }
@@ -128,7 +133,7 @@ fun FontStudioScreen(
                 ) {
                     NeoBrutalIconButton(
                         onClick = onBack,
-                        size = 44.dp,
+                        size = 48.dp,
                         cornerRadius = neo.cornerRadius,
                         modifier = Modifier.testTag("font_studio_back_btn")
                     ) {
@@ -150,19 +155,40 @@ fun FontStudioScreen(
                     )
                 }
 
-                NeoBrutalIconButton(
-                    onClick = { viewModel.resetFontStudio() },
-                    backgroundColor = neo.yellow,
-                    size = 44.dp,
-                    cornerRadius = neo.cornerRadius,
-                    modifier = Modifier.testTag("font_studio_reset_btn")
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.RestartAlt,
-                        contentDescription = "Reset Fonts",
-                        tint = neo.onYellow,
-                        modifier = Modifier.size(22.dp)
+                    NeoBrutalPillBadge(
+                        text = "CANCEL",
+                        backgroundColor = neo.card,
+                        textColor = neo.textPrimary,
+                        fontSize = 11,
+                        cornerRadius = neo.cornerRadius,
+                        horizontalPadding = 10.dp,
+                        verticalPadding = 8.dp,
+                        onClick = {
+                            viewModel.restoreSettingsSnapshot(initialSnapshot)
+                            onBack()
+                        },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("font_studio_cancel_btn")
                     )
+                    NeoBrutalIconButton(
+                        onClick = { viewModel.resetFontStudio() },
+                        backgroundColor = neo.yellow,
+                        size = 48.dp,
+                        cornerRadius = neo.cornerRadius,
+                        modifier = Modifier.testTag("font_studio_reset_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.RestartAlt,
+                            contentDescription = "Reset Fonts",
+                            tint = neo.onYellow,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
                 }
             }
         }
@@ -232,14 +258,19 @@ fun FontStudioScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
                                 text = "Midnight Resonance (24-Bit FLAC)",
-                                style = resolvedFonts.trackTitleStyle,
+                                style = resolvedFonts.trackTitleStyle.copy(
+                                    fontStyle = if (studio.italicEnabled) FontStyle.Italic else FontStyle.Normal,
+                                    lineHeight = (18f * studio.lineHeightMultiplier).sp
+                                ),
                                 color = neo.textPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = "Aether & The Analog Ensemble • 04:28",
-                                style = resolvedFonts.trackSubtitleStyle,
+                                style = resolvedFonts.trackSubtitleStyle.copy(
+                                    fontStyle = if (studio.italicEnabled) FontStyle.Italic else FontStyle.Normal
+                                ),
                                 color = neo.textSecondary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -470,6 +501,48 @@ fun FontStudioScreen(
                         colors = SliderDefaults.colors(thumbColor = neo.cyan, activeTrackColor = neo.cyan),
                         modifier = Modifier.testTag("font_letter_spacing_slider")
                     )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Line Height Multiplier", fontWeight = FontWeight.Bold, color = neo.textPrimary, fontSize = 13.sp)
+                        Text(
+                            text = String.format(Locale.US, "%.2fx", studio.lineHeightMultiplier),
+                            fontWeight = FontWeight.ExtraBold,
+                            color = neo.buttonBg,
+                            fontSize = 13.sp
+                        )
+                    }
+                    Slider(
+                        value = studio.lineHeightMultiplier,
+                        onValueChange = { mult ->
+                            viewModel.updateFontStudioSettings {
+                                it.copy(useCustomStudioFonts = true, lineHeightMultiplier = mult)
+                            }
+                        },
+                        valueRange = 1.0f..1.8f,
+                        colors = SliderDefaults.colors(thumbColor = neo.buttonBg, activeTrackColor = neo.buttonBg),
+                        modifier = Modifier.testTag("font_line_height_slider")
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Italic Styling", fontWeight = FontWeight.Bold, color = neo.textPrimary, fontSize = 13.sp)
+                        Switch(
+                            checked = studio.italicEnabled,
+                            onCheckedChange = { italic ->
+                                viewModel.updateFontStudioSettings {
+                                    it.copy(useCustomStudioFonts = true, italicEnabled = italic)
+                                }
+                            },
+                            colors = SwitchDefaults.colors(checkedThumbColor = neo.onButtonBg, checkedTrackColor = neo.buttonBg),
+                            modifier = Modifier.testTag("font_italic_switch")
+                        )
+                    }
                 }
             }
         }
@@ -590,6 +663,7 @@ fun FontStudioScreen(
                     } else {
                         Box(
                             modifier = Modifier
+                                .minimumInteractiveComponentSize()
                                 .clip(RoundedCornerShape(4.dp))
                                 .background(neo.background)
                                 .border(1.2.dp, neo.border, RoundedCornerShape(4.dp))

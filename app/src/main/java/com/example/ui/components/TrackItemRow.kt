@@ -86,6 +86,8 @@ fun FastTrackItemRow(
     actions: TrackRowActions,
     artworkSizeDp: Int = 46,
     songCardStyle: SongCardStyle = SongCardStyle.NEO_BRUTAL,
+    compactMode: Boolean = false,
+    cardCornerRadiusDp: Int = -1,
     modifier: Modifier = Modifier
 ) {
     val onRowClick = remember(track, index, actions) { { actions.onPlayTrack(track, index) } }
@@ -123,6 +125,8 @@ fun FastTrackItemRow(
         hideTrackLabel = actions.hideTrackLabel,
         artworkSizeDp = artworkSizeDp,
         songCardStyle = songCardStyle,
+        compactMode = compactMode,
+        cardCornerRadiusDp = cardCornerRadiusDp,
         modifier = modifier
     )
 }
@@ -157,6 +161,8 @@ fun TrackItemRow(
     hideTrackLabel: String = "Hide this song",
     artworkSizeDp: Int = 46,
     songCardStyle: SongCardStyle = SongCardStyle.NEO_BRUTAL,
+    compactMode: Boolean = false,
+    cardCornerRadiusDp: Int = -1,
     modifier: Modifier = Modifier
 ) {
     var showMenu by remember { mutableStateOf(false) }
@@ -176,12 +182,17 @@ fun TrackItemRow(
     }
     val subtitle = remember(track.artist, track.album) { "${track.artist} • ${track.album}" }
 
-    val effectiveArtSize = artworkSizeDp.coerceIn(36, 72).dp
-    val cardCorner = when (songCardStyle) {
-        SongCardStyle.NEO_BRUTAL -> neo.cornerRadius
-        SongCardStyle.COMPACT_MINIMAL -> 4.dp
-        SongCardStyle.ELEVATED_ROUNDED -> 14.dp
-        SongCardStyle.OUTLINED_FLAT -> 8.dp
+    val baseArtSize = if (compactMode) (artworkSizeDp - 4).coerceAtLeast(34) else artworkSizeDp
+    val effectiveArtSize = baseArtSize.coerceIn(34, 72).dp
+    val cardCorner = if (cardCornerRadiusDp >= 0) {
+        cardCornerRadiusDp.coerceIn(0, 24).dp
+    } else {
+        when (songCardStyle) {
+            SongCardStyle.NEO_BRUTAL -> neo.cornerRadius
+            SongCardStyle.COMPACT_MINIMAL -> 4.dp
+            SongCardStyle.ELEVATED_ROUNDED -> 14.dp
+            SongCardStyle.OUTLINED_FLAT -> 8.dp
+        }
     }
     val cardBorderW = when (songCardStyle) {
         SongCardStyle.COMPACT_MINIMAL -> 1.dp
@@ -198,7 +209,11 @@ fun TrackItemRow(
         SongCardStyle.ELEVATED_ROUNDED -> 2.dp
         else -> 0.dp
     }
-    val rowVerticalPad = if (songCardStyle == SongCardStyle.COMPACT_MINIMAL) 5.dp else 8.dp
+    val rowVerticalPad = when {
+        compactMode -> 4.dp
+        songCardStyle == SongCardStyle.COMPACT_MINIMAL -> 5.dp
+        else -> 8.dp
+    }
 
     NeoBrutalCard(
         modifier = modifier

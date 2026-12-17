@@ -708,12 +708,12 @@ fun SettingsScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Theme Studio (25 Themes & 14-Color Editor)",
+                                text = "Theme Studio (35 Themes & 14-Color Editor)",
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
                                 color = neo.textPrimary
                             )
                             Text(
-                                text = "Active: ${settings.appThemePreset.displayName} • Categories, HEX/RGB picker, save & duplicate",
+                                text = "Active: ${settings.appThemePreset.displayName} • Categories, HEX/RGB picker, Day/Night schedule",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = neo.textSecondary
                             )
@@ -735,7 +735,7 @@ fun SettingsScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Font Studio (22 Offline Fonts & Per-Role Type)",
+                                text = "Font Studio (24 Offline Fonts & Per-Role Type)",
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
                                 color = neo.textPrimary
                             )
@@ -800,6 +800,64 @@ fun SettingsScreen(
                             )
                         }
                         Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Open Player Customization", tint = neo.iconPrimary)
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+                NeoBrutalCard(
+                    modifier = Modifier.fillMaxWidth().testTag("settings_open_visualizer_studio_btn"),
+                    backgroundColor = neo.cyan.copy(alpha = 0.16f),
+                    cornerRadius = neo.cornerRadius,
+                    onClick = { viewModel.openSubScreen(SoniqSubScreen.VISUALIZER_STUDIO) }
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Player Visualizer Studio (9 Engines)",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                color = neo.textPrimary
+                            )
+                            Text(
+                                text = "${settings.visualizerType.displayName} • ${settings.visualizerCustomization.position.displayName} • Colors, speed & sensitivity",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = neo.textSecondary
+                            )
+                        }
+                        Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Open Visualizer Studio", tint = neo.iconPrimary)
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+                NeoBrutalCard(
+                    modifier = Modifier.fillMaxWidth().testTag("settings_open_gesture_studio_btn"),
+                    backgroundColor = neo.yellow.copy(alpha = 0.20f),
+                    cornerRadius = neo.cornerRadius,
+                    onClick = { viewModel.openSubScreen(SoniqSubScreen.GESTURE_STUDIO) }
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Player Gesture Studio",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                color = neo.textPrimary
+                            )
+                            Text(
+                                text = if (settings.gestureCustomization.gesturesEnabled) {
+                                    "Swipe, double-tap & long-press artwork bindings"
+                                } else "Player artwork gestures currently disabled",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = neo.textSecondary
+                            )
+                        }
+                        Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Open Gesture Studio", tint = neo.iconPrimary)
                     }
                 }
             }
@@ -1194,6 +1252,34 @@ fun SettingsScreen(
                     checked = settings.isReplayGainEnabled,
                     onCheckedChange = { viewModel.setReplayGainEnabled(it) }
                 )
+
+                Spacer(modifier = Modifier.height(10.dp))
+                NeoBrutalCard(
+                    modifier = Modifier.fillMaxWidth().testTag("settings_open_playback_studio_btn"),
+                    backgroundColor = neo.yellow.copy(alpha = 0.22f),
+                    cornerRadius = neo.cornerRadius,
+                    onClick = { viewModel.openSubScreen(SoniqSubScreen.PLAYBACK_STUDIO) }
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Advanced Playback Studio",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                color = neo.textPrimary
+                            )
+                            Text(
+                                text = "Fade ${settings.advancedPlayback.fadeInMs}ms/${settings.advancedPlayback.fadeOutMs}ms • Headphones, Bluetooth, Shuffle & Sleep defaults",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = neo.textSecondary
+                            )
+                        }
+                        Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Open Advanced Playback Studio", tint = neo.iconPrimary)
+                    }
+                }
             }
         }
             }

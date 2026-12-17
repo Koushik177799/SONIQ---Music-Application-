@@ -38,12 +38,19 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.material.icons.filled.DragHandle
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,6 +59,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.HomeLayoutMode
 import com.example.data.model.HomeSectionId
+import com.example.data.model.NavAnimationStyle
 import com.example.data.model.NavIconPack
 import com.example.data.model.NavigationLayoutMode
 import com.example.data.model.SongCardStyle
@@ -80,6 +88,7 @@ fun HomeCustomizationScreen(
     BackHandler(onBack = onBack)
     val neo = MaterialTheme.neoBrutal
     val settings by viewModel.playerSettings.collectAsStateWithLifecycle()
+    val initialSnapshot = remember { viewModel.playerSettings.value }
     val home = settings.homeCustomization
 
     LazyColumn(
@@ -95,7 +104,12 @@ fun HomeCustomizationScreen(
                 title = "HOME CUSTOMIZATION",
                 subtitle = "Layout, Sections, Card Styles & Spacing",
                 onBack = onBack,
-                backTag = "home_cust_back_btn"
+                backTag = "home_cust_back_btn",
+                onCancel = {
+                    viewModel.restoreSettingsSnapshot(initialSnapshot)
+                    onBack()
+                },
+                cancelTag = "home_cust_cancel_btn"
             )
         }
 
@@ -254,78 +268,178 @@ fun HomeCustomizationScreen(
                         valueRange = 4f..22f,
                         colors = SliderDefaults.colors(thumbColor = neo.sliderColor, activeTrackColor = neo.sliderColor)
                     )
+
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Card Corner Radius", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = neo.textPrimary)
+                        Text(if (home.cardCornerRadiusDp < 0) "Theme Default" else "${home.cardCornerRadiusDp} dp", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold), color = neo.buttonBg)
+                    }
+                    Slider(
+                        value = home.cardCornerRadiusDp.toFloat(),
+                        onValueChange = { v -> viewModel.updateHomeCustomization { it.copy(cardCornerRadiusDp = v.roundToInt().coerceIn(-1, 24)) } },
+                        valueRange = -1f..24f,
+                        colors = SliderDefaults.colors(thumbColor = neo.sliderColor, activeTrackColor = neo.sliderColor),
+                        modifier = Modifier.testTag("home_card_corner_slider")
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Compact Home Density", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = neo.textPrimary)
+                            Text("Tighter card padding and shelf spacing", style = MaterialTheme.typography.labelSmall, color = neo.textSecondary)
+                        }
+                        Switch(
+                            checked = home.compactMode,
+                            onCheckedChange = { checked -> viewModel.updateHomeCustomization { it.copy(compactMode = checked) } },
+                            colors = SwitchDefaults.colors(checkedThumbColor = neo.onButtonBg, checkedTrackColor = neo.buttonBg),
+                            modifier = Modifier.testTag("home_compact_mode_switch")
+                        )
+                    }
                 }
             }
         }
 
-        // Reorderable & Toggleable Home Sections
+        // Reorderable (Drag-and-Drop + Up/Down), Custom-Titled & Toggleable Home Sections
         item(key = "hc_sections") {
             NeoBrutalCard(modifier = Modifier.fillMaxWidth(), cornerRadius = neo.cornerRadius) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("HOME SECTIONS & ORDER", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold), color = neo.textPrimary)
+                    Text("HOME SECTIONS, ORDER & TITLES", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold), color = neo.textPrimary)
                     Text(
-                        text = "Show, hide, or move shelves up and down. Changes apply immediately.",
+                        text = "Drag handle or tap arrows to reorder shelves, customize headings, or toggle visibility.",
                         style = MaterialTheme.typography.bodySmall,
                         color = neo.textSecondary
                     )
                     home.sectionOrder.forEachIndexed { idx, section ->
                         val isVisible = home.isSectionVisible(section)
-                        Row(
+                        val customTitle = home.customSectionTitles[section].orEmpty()
+                        var dragAccum by remember(section, home.sectionOrder) { mutableFloatStateOf(0f) }
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(neo.cornerRadius))
                                 .background(neo.background)
                                 .border(1.2.dp, neo.border.copy(alpha = 0.6f), RoundedCornerShape(neo.cornerRadius))
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = section.displayName,
-                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
-                                    color = neo.textPrimary
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .size(32.dp)
+                                        .pointerInput(section, home.sectionOrder) {
+                                            detectVerticalDragGestures(
+                                                onDragStart = { dragAccum = 0f },
+                                                onDragEnd = { dragAccum = 0f },
+                                                onDragCancel = { dragAccum = 0f },
+                                                onVerticalDrag = { change, dragAmount ->
+                                                    change.consume()
+                                                    dragAccum += dragAmount
+                                                    val stepThreshold = 72f
+                                                    if (dragAccum > stepThreshold && idx < home.sectionOrder.lastIndex) {
+                                                        dragAccum = 0f
+                                                        viewModel.updateHomeCustomization { cur ->
+                                                            val curIdx = cur.sectionOrder.indexOf(section)
+                                                            if (curIdx in 0 until cur.sectionOrder.lastIndex) {
+                                                                val list = cur.sectionOrder.toMutableList()
+                                                                val moved = list.removeAt(curIdx)
+                                                                list.add(curIdx + 1, moved)
+                                                                cur.copy(sectionOrder = list)
+                                                            } else cur
+                                                        }
+                                                    } else if (dragAccum < -stepThreshold && idx > 0) {
+                                                        dragAccum = 0f
+                                                        viewModel.updateHomeCustomization { cur ->
+                                                            val curIdx = cur.sectionOrder.indexOf(section)
+                                                            if (curIdx > 0) {
+                                                                val list = cur.sectionOrder.toMutableList()
+                                                                val moved = list.removeAt(curIdx)
+                                                                list.add(curIdx - 1, moved)
+                                                                cur.copy(sectionOrder = list)
+                                                            } else cur
+                                                        }
+                                                    }
+                                                }
+                                            )
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Default.DragHandle, contentDescription = "Drag to reorder ${section.displayName}", tint = neo.textSecondary, modifier = Modifier.size(20.dp))
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = section.displayName,
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                                        color = neo.textPrimary
+                                    )
+                                }
+                                IconButton(
+                                    onClick = {
+                                        if (idx > 0) {
+                                            viewModel.updateHomeCustomization { cur ->
+                                                val list = cur.sectionOrder.toMutableList()
+                                                val item = list.removeAt(idx)
+                                                list.add(idx - 1, item)
+                                                cur.copy(sectionOrder = list)
+                                            }
+                                        }
+                                    },
+                                    enabled = idx > 0,
+                                    modifier = Modifier.size(48.dp).testTag("home_section_up_${section.name.lowercase()}")
+                                ) {
+                                    Icon(Icons.Default.ArrowUpward, contentDescription = "Move Up", tint = if (idx > 0) neo.iconPrimary else neo.textSecondary.copy(alpha = 0.35f), modifier = Modifier.size(18.dp))
+                                }
+                                IconButton(
+                                    onClick = {
+                                        if (idx < home.sectionOrder.lastIndex) {
+                                            viewModel.updateHomeCustomization { cur ->
+                                                val list = cur.sectionOrder.toMutableList()
+                                                val item = list.removeAt(idx)
+                                                list.add(idx + 1, item)
+                                                cur.copy(sectionOrder = list)
+                                            }
+                                        }
+                                    },
+                                    enabled = idx < home.sectionOrder.lastIndex,
+                                    modifier = Modifier.size(48.dp).testTag("home_section_down_${section.name.lowercase()}")
+                                ) {
+                                    Icon(Icons.Default.ArrowDownward, contentDescription = "Move Down", tint = if (idx < home.sectionOrder.lastIndex) neo.iconPrimary else neo.textSecondary.copy(alpha = 0.35f), modifier = Modifier.size(18.dp))
+                                }
+                                Switch(
+                                    checked = isVisible,
+                                    onCheckedChange = { checked ->
+                                        viewModel.updateHomeCustomization { it.withSectionVisibility(section, checked) }
+                                    },
+                                    colors = SwitchDefaults.colors(checkedThumbColor = neo.onButtonBg, checkedTrackColor = neo.buttonBg),
+                                    modifier = Modifier.testTag("home_section_toggle_${section.name.lowercase()}")
                                 )
                             }
-                            IconButton(
-                                onClick = {
-                                    if (idx > 0) {
+                            if (section != HomeSectionId.ALL_SONGS) {
+                                OutlinedTextField(
+                                    value = customTitle,
+                                    onValueChange = { raw ->
                                         viewModel.updateHomeCustomization { cur ->
-                                            val list = cur.sectionOrder.toMutableList()
-                                            val item = list.removeAt(idx)
-                                            list.add(idx - 1, item)
-                                            cur.copy(sectionOrder = list)
+                                            val updated = cur.customSectionTitles.toMutableMap()
+                                            if (raw.isBlank()) updated.remove(section) else updated[section] = raw.take(26)
+                                            cur.copy(customSectionTitles = updated)
                                         }
-                                    }
-                                },
-                                enabled = idx > 0,
-                                modifier = Modifier.size(38.dp).testTag("home_section_up_${section.name.lowercase()}")
-                            ) {
-                                Icon(Icons.Default.ArrowUpward, contentDescription = "Move Up", tint = if (idx > 0) neo.iconPrimary else neo.textSecondary.copy(alpha = 0.35f), modifier = Modifier.size(18.dp))
+                                    },
+                                    placeholder = { Text("Custom title (default: ${section.displayName})", fontSize = 11.sp) },
+                                    singleLine = true,
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedTextColor = neo.textPrimary,
+                                        unfocusedTextColor = neo.textPrimary,
+                                        focusedBorderColor = neo.border,
+                                        unfocusedBorderColor = neo.border.copy(alpha = 0.4f)
+                                    ),
+                                    modifier = Modifier.fillMaxWidth().testTag("home_section_title_input_${section.name.lowercase()}")
+                                )
                             }
-                            IconButton(
-                                onClick = {
-                                    if (idx < home.sectionOrder.lastIndex) {
-                                        viewModel.updateHomeCustomization { cur ->
-                                            val list = cur.sectionOrder.toMutableList()
-                                            val item = list.removeAt(idx)
-                                            list.add(idx + 1, item)
-                                            cur.copy(sectionOrder = list)
-                                        }
-                                    }
-                                },
-                                enabled = idx < home.sectionOrder.lastIndex,
-                                modifier = Modifier.size(38.dp).testTag("home_section_down_${section.name.lowercase()}")
-                            ) {
-                                Icon(Icons.Default.ArrowDownward, contentDescription = "Move Down", tint = if (idx < home.sectionOrder.lastIndex) neo.iconPrimary else neo.textSecondary.copy(alpha = 0.35f), modifier = Modifier.size(18.dp))
-                            }
-                            Switch(
-                                checked = isVisible,
-                                onCheckedChange = { checked ->
-                                    viewModel.updateHomeCustomization { it.withSectionVisibility(section, checked) }
-                                },
-                                colors = SwitchDefaults.colors(checkedThumbColor = neo.onButtonBg, checkedTrackColor = neo.buttonBg),
-                                modifier = Modifier.testTag("home_section_toggle_${section.name.lowercase()}")
-                            )
                         }
                     }
                 }
@@ -351,6 +465,7 @@ fun NavigationCustomizationScreen(
     BackHandler(onBack = onBack)
     val neo = MaterialTheme.neoBrutal
     val settings by viewModel.playerSettings.collectAsStateWithLifecycle()
+    val initialSnapshot = remember { viewModel.playerSettings.value }
     val nav = settings.navCustomization
     val visibleOrder = settings.navTabOrder.filterNot { it in settings.hiddenNavTabs && it != MainNavDestination.SETTINGS.name }
 
@@ -367,7 +482,12 @@ fun NavigationCustomizationScreen(
                 title = "NAVIGATION STUDIO",
                 subtitle = "Layouts, Tab Order, Labels, Icon Packs & Colors",
                 onBack = onBack,
-                backTag = "nav_cust_back_btn"
+                backTag = "nav_cust_back_btn",
+                onCancel = {
+                    viewModel.restoreSettingsSnapshot(initialSnapshot)
+                    onBack()
+                },
+                cancelTag = "nav_cust_cancel_btn"
             )
         }
 
@@ -487,6 +607,49 @@ fun NavigationCustomizationScreen(
                             colors = SwitchDefaults.colors(checkedThumbColor = neo.onButtonBg, checkedTrackColor = neo.buttonBg)
                         )
                     }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Compact Navigation Mode", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = neo.textPrimary)
+                        Switch(
+                            checked = nav.compactMode,
+                            onCheckedChange = { checked -> viewModel.updateNavCustomization { it.copy(compactMode = checked) } },
+                            colors = SwitchDefaults.colors(checkedThumbColor = neo.onButtonBg, checkedTrackColor = neo.buttonBg),
+                            modifier = Modifier.testTag("nav_compact_switch")
+                        )
+                    }
+
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Navigation Bar Height", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = neo.textPrimary)
+                        Text("${nav.navBarHeightDp} dp", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold), color = neo.buttonBg)
+                    }
+                    Slider(
+                        value = nav.navBarHeightDp.toFloat(),
+                        onValueChange = { v -> viewModel.updateNavCustomization { it.copy(navBarHeightDp = v.roundToInt().coerceIn(48, 84)) } },
+                        valueRange = 48f..84f,
+                        colors = SliderDefaults.colors(thumbColor = neo.sliderColor, activeTrackColor = neo.sliderColor),
+                        modifier = Modifier.testTag("nav_height_slider")
+                    )
+
+                    Text("TAB SELECTION ANIMATION", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = neo.textPrimary)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        NavAnimationStyle.entries.forEach { anim ->
+                            NeoBrutalFilterChip(
+                                label = anim.displayName,
+                                isSelected = nav.navAnimationStyle == anim,
+                                selectedBackgroundColor = neo.yellow,
+                                selectedTextColor = neo.onYellow,
+                                onClick = { viewModel.updateNavCustomization { it.copy(navAnimationStyle = anim) } },
+                                modifier = Modifier.testTag("nav_anim_${anim.name.lowercase()}")
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -534,7 +697,7 @@ fun NavigationCustomizationScreen(
                                         }
                                     },
                                     enabled = idx > 0,
-                                    modifier = Modifier.size(36.dp)
+                                    modifier = Modifier.size(48.dp)
                                 ) {
                                     Icon(Icons.Default.ArrowUpward, contentDescription = "Move Tab Up", tint = neo.iconPrimary, modifier = Modifier.size(18.dp))
                                 }
@@ -548,7 +711,7 @@ fun NavigationCustomizationScreen(
                                         }
                                     },
                                     enabled = idx < settings.navTabOrder.lastIndex,
-                                    modifier = Modifier.size(36.dp)
+                                    modifier = Modifier.size(48.dp)
                                 ) {
                                     Icon(Icons.Default.ArrowDownward, contentDescription = "Move Tab Down", tint = neo.iconPrimary, modifier = Modifier.size(18.dp))
                                 }

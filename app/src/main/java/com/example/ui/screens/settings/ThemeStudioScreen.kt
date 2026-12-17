@@ -40,8 +40,11 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -89,6 +92,7 @@ fun ThemeStudioScreen(
 
     val neo = MaterialTheme.neoBrutal
     val settings by viewModel.playerSettings.collectAsStateWithLifecycle()
+    val initialSnapshot = remember { viewModel.playerSettings.value }
     val studio = settings.activeCustomTheme
 
     var selectedCategory by remember { mutableStateOf<ThemeCategory?>(null) } // null = All
@@ -129,7 +133,12 @@ fun ThemeStudioScreen(
                 title = "THEME STUDIO",
                 subtitle = "${AppThemePreset.entries.size} App Themes & ${ThemeColorSlot.entries.size}-Color Live Customizer",
                 onBack = onBack,
-                backTag = "theme_studio_back_btn"
+                backTag = "theme_studio_back_btn",
+                onCancel = {
+                    viewModel.restoreSettingsSnapshot(initialSnapshot)
+                    onBack()
+                },
+                cancelTag = "theme_studio_cancel_btn"
             )
         }
 
@@ -582,6 +591,7 @@ fun ThemeStudioScreen(
                             val swColor = SoniqThemeEngine.parseHexColorOrNull(swatchHex) ?: Color.Red
                             Box(
                                 modifier = Modifier
+                                    .minimumInteractiveComponentSize()
                                     .size(34.dp)
                                     .clip(RoundedCornerShape(4.dp))
                                     .background(swColor)
@@ -754,24 +764,117 @@ fun ThemeStudioScreen(
                                             renamingTheme = saved
                                             renameDraft = saved.name
                                         },
-                                        modifier = Modifier.size(36.dp)
+                                        modifier = Modifier.size(48.dp)
                                     ) {
                                         Icon(Icons.Default.Edit, contentDescription = "Rename Theme", tint = neo.iconPrimary, modifier = Modifier.size(18.dp))
                                     }
                                     IconButton(
                                         onClick = { viewModel.duplicateSavedCustomTheme(saved.id) },
-                                        modifier = Modifier.size(36.dp)
+                                        modifier = Modifier.size(48.dp)
                                     ) {
                                         Icon(Icons.Default.ContentCopy, contentDescription = "Duplicate Theme", tint = neo.iconPrimary, modifier = Modifier.size(18.dp))
                                     }
                                     IconButton(
                                         onClick = { viewModel.deleteSavedCustomTheme(saved.id) },
-                                        modifier = Modifier.size(36.dp)
+                                        modifier = Modifier.size(48.dp)
                                     ) {
                                         Icon(Icons.Default.Delete, contentDescription = "Delete Theme", tint = neo.buttonBg, modifier = Modifier.size(18.dp))
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Section 5: Automatic Theme Scheduling (Day / Night)
+        item(key = "ts_schedule") {
+            val sched = settings.themeSchedule
+            NeoBrutalCard(modifier = Modifier.fillMaxWidth(), cornerRadius = neo.cornerRadius) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "AUTOMATIC THEME SCHEDULE",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                color = neo.textPrimary
+                            )
+                            Text(
+                                text = "Switch automatically between Day and Night themes by time of day",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = neo.textSecondary
+                            )
+                        }
+                        Switch(
+                            checked = sched.enabled,
+                            onCheckedChange = { enabled ->
+                                viewModel.updateThemeSchedule { it.copy(enabled = enabled) }
+                            },
+                            colors = SwitchDefaults.colors(checkedThumbColor = neo.onButtonBg, checkedTrackColor = neo.buttonBg),
+                            modifier = Modifier.testTag("theme_schedule_switch")
+                        )
+                    }
+
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Daytime Start Hour", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = neo.textPrimary)
+                        Text(String.format("%02d:00", sched.dayStartHour), style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold), color = neo.buttonBg)
+                    }
+                    Slider(
+                        value = sched.dayStartHour.toFloat(),
+                        onValueChange = { v -> viewModel.updateThemeSchedule { it.copy(dayStartHour = v.roundToInt().coerceIn(5, 11)) } },
+                        valueRange = 5f..11f,
+                        steps = 5,
+                        colors = SliderDefaults.colors(thumbColor = neo.sliderColor, activeTrackColor = neo.sliderColor),
+                        modifier = Modifier.testTag("theme_schedule_day_hour_slider")
+                    )
+
+                    Text("Daytime Theme: ${sched.dayPreset.displayName}", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = neo.textPrimary)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        AppThemePreset.entries.filter { !it.isDark }.forEach { preset ->
+                            NeoBrutalFilterChip(
+                                label = preset.displayName,
+                                isSelected = sched.dayPreset == preset,
+                                selectedBackgroundColor = neo.yellow,
+                                selectedTextColor = neo.onYellow,
+                                onClick = { viewModel.updateThemeSchedule { it.copy(dayPreset = preset) } }
+                            )
+                        }
+                    }
+
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Nighttime Start Hour", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = neo.textPrimary)
+                        Text(String.format("%02d:00", sched.nightStartHour), style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold), color = neo.buttonBg)
+                    }
+                    Slider(
+                        value = sched.nightStartHour.toFloat(),
+                        onValueChange = { v -> viewModel.updateThemeSchedule { it.copy(nightStartHour = v.roundToInt().coerceIn(16, 23)) } },
+                        valueRange = 16f..23f,
+                        steps = 6,
+                        colors = SliderDefaults.colors(thumbColor = neo.sliderColor, activeTrackColor = neo.sliderColor),
+                        modifier = Modifier.testTag("theme_schedule_night_hour_slider")
+                    )
+
+                    Text("Nighttime Theme: ${sched.nightPreset.displayName}", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = neo.textPrimary)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        AppThemePreset.entries.filter { it.isDark }.forEach { preset ->
+                            NeoBrutalFilterChip(
+                                label = preset.displayName,
+                                isSelected = sched.nightPreset == preset,
+                                selectedBackgroundColor = neo.buttonBg,
+                                selectedTextColor = neo.onButtonBg,
+                                onClick = { viewModel.updateThemeSchedule { it.copy(nightPreset = preset) } }
+                            )
                         }
                     }
                 }
@@ -883,6 +986,8 @@ internal fun StudioSubScreenHeader(
     subtitle: String,
     onBack: () -> Unit,
     backTag: String,
+    onCancel: (() -> Unit)? = null,
+    cancelTag: String = "studio_cancel_btn",
     trailingAction: (@Composable () -> Unit)? = null
 ) {
     val neo = MaterialTheme.neoBrutal
@@ -893,7 +998,7 @@ internal fun StudioSubScreenHeader(
     ) {
         NeoBrutalIconButton(
             onClick = onBack,
-            size = 44.dp,
+            size = 48.dp,
             cornerRadius = neo.cornerRadius,
             modifier = Modifier.testTag(backTag)
         ) {
@@ -917,6 +1022,21 @@ internal fun StudioSubScreenHeader(
                 color = neo.textSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (onCancel != null) {
+            NeoBrutalPillBadge(
+                text = "CANCEL",
+                backgroundColor = neo.card,
+                textColor = neo.textPrimary,
+                fontSize = 11,
+                cornerRadius = neo.cornerRadius,
+                horizontalPadding = 10.dp,
+                verticalPadding = 8.dp,
+                onClick = onCancel,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag(cancelTag)
             )
         }
         trailingAction?.invoke()

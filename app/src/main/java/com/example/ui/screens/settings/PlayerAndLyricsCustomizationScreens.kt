@@ -34,8 +34,10 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,7 +62,9 @@ import com.example.data.model.LyricsHighlightColor
 import com.example.data.model.PlaybackControlArrangement
 import com.example.data.model.PlayerBackgroundStyle
 import com.example.data.model.PlayerButtonShape
+import com.example.data.model.PlayerControlPosition
 import com.example.data.model.ProgressBarStyle
+import com.example.data.model.SoniqFontFamily
 import com.example.ui.components.NeoBrutalCard
 import com.example.ui.components.NeoBrutalFilterChip
 import com.example.ui.components.NeoBrutalPillBadge
@@ -68,6 +72,7 @@ import com.example.ui.components.NeoBrutalSeekBar
 import com.example.ui.theme.SoniqThemeEngine
 import com.example.ui.theme.neoBrutal
 import com.example.ui.theme.resolveLyricsFontFamily
+import com.example.ui.theme.resolveSoniqFontFamily
 import com.example.ui.viewmodel.SoniqViewModel
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -89,6 +94,7 @@ fun PlayerCustomizationScreen(
     BackHandler(onBack = onBack)
     val neo = MaterialTheme.neoBrutal
     val settings by viewModel.playerSettings.collectAsStateWithLifecycle()
+    val initialSnapshot = remember { viewModel.playerSettings.value }
     val player = settings.playerCustomization
     val primaryBtnColor = SoniqThemeEngine.parseHexColorOrNull(player.buttonColorHex) ?: neo.buttonBg
     val primaryBtnContent = SoniqThemeEngine.accessibleForegroundOn(primaryBtnColor)
@@ -110,9 +116,14 @@ fun PlayerCustomizationScreen(
         item(key = "pc_header") {
             StudioSubScreenHeader(
                 title = "PLAYER STUDIO",
-                subtitle = "Layouts, Artwork, Seek Bar, Controls & Mini-Player",
+                subtitle = "10 Layouts, Artwork, Seek Bar, Controls & Info",
                 onBack = onBack,
-                backTag = "player_cust_back_btn"
+                backTag = "player_cust_back_btn",
+                onCancel = {
+                    viewModel.restoreSettingsSnapshot(initialSnapshot)
+                    onBack()
+                },
+                cancelTag = "player_cust_cancel_btn"
             )
         }
 
@@ -433,6 +444,65 @@ fun PlayerCustomizationScreen(
                             colors = SwitchDefaults.colors(checkedThumbColor = neo.onButtonBg, checkedTrackColor = neo.buttonBg)
                         )
                     }
+
+                    Text("CONTROL POSITION", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = neo.textPrimary)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        PlayerControlPosition.entries.forEach { pos ->
+                            NeoBrutalFilterChip(
+                                label = pos.displayName,
+                                isSelected = player.controlPosition == pos,
+                                selectedBackgroundColor = neo.yellow,
+                                selectedTextColor = neo.onYellow,
+                                onClick = { viewModel.updatePlayerCustomization { it.copy(controlPosition = pos) } },
+                                modifier = Modifier.testTag("player_ctrl_pos_${pos.name.lowercase()}")
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Show Album Name", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = neo.textPrimary)
+                        Switch(
+                            checked = player.showAlbumInfo,
+                            onCheckedChange = { checked -> viewModel.updatePlayerCustomization { it.copy(showAlbumInfo = checked) } },
+                            colors = SwitchDefaults.colors(checkedThumbColor = neo.onButtonBg, checkedTrackColor = neo.buttonBg),
+                            modifier = Modifier.testTag("player_show_album_sw")
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Show Quality Badge", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = neo.textPrimary)
+                        Switch(
+                            checked = player.showQualityBadge,
+                            onCheckedChange = { checked -> viewModel.updatePlayerCustomization { it.copy(showQualityBadge = checked) } },
+                            colors = SwitchDefaults.colors(checkedThumbColor = neo.onButtonBg, checkedTrackColor = neo.buttonBg),
+                            modifier = Modifier.testTag("player_show_quality_sw")
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Center Track Title & Artist", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = neo.textPrimary)
+                        Switch(
+                            checked = player.centerTrackInfo,
+                            onCheckedChange = { checked -> viewModel.updatePlayerCustomization { it.copy(centerTrackInfo = checked) } },
+                            colors = SwitchDefaults.colors(checkedThumbColor = neo.onButtonBg, checkedTrackColor = neo.buttonBg),
+                            modifier = Modifier.testTag("player_center_info_sw")
+                        )
+                    }
                 }
             }
         }
@@ -456,6 +526,7 @@ fun LyricsCustomizationScreen(
     BackHandler(onBack = onBack)
     val neo = MaterialTheme.neoBrutal
     val settings by viewModel.playerSettings.collectAsStateWithLifecycle()
+    val initialSnapshot = remember { viewModel.playerSettings.value }
     val lyrics = settings.lyricsSettings
 
     val activeColor = SoniqThemeEngine.parseHexColorOrNull(lyrics.customActiveColorHex)
@@ -466,7 +537,8 @@ fun LyricsCustomizationScreen(
         }
     val unfocusedColor = SoniqThemeEngine.parseHexColorOrNull(lyrics.customUnfocusedColorHex)
         ?: if (lyrics.backgroundStyle == LyricsBackgroundStyle.DARK_CINEMA || neo.isDark) Color(0xFF88B4E3) else Color(0xFF345E8C)
-    val fontFam = resolveLyricsFontFamily(lyrics.fontFamily)
+    val fontFam = lyrics.studioFontOverride?.let { resolveSoniqFontFamily(it) }
+        ?: resolveLyricsFontFamily(lyrics.fontFamily)
     val textAlign = when (lyrics.alignment) {
         LyricsAlignment.LEFT -> TextAlign.Start
         LyricsAlignment.CENTER -> TextAlign.Center
@@ -500,9 +572,14 @@ fun LyricsCustomizationScreen(
         item(key = "lc_header") {
             StudioSubScreenHeader(
                 title = "LYRICS STUDIO",
-                subtitle = "Fonts, Colors, Glow, Spacing, Sync & Animations",
+                subtitle = "24 Fonts, Colors, Glow, Spacing, Sync & Scroll Speed",
                 onBack = onBack,
-                backTag = "lyrics_cust_back_btn"
+                backTag = "lyrics_cust_back_btn",
+                onCancel = {
+                    viewModel.restoreSettingsSnapshot(initialSnapshot)
+                    onBack()
+                },
+                cancelTag = "lyrics_cust_cancel_btn"
             )
         }
 
@@ -583,11 +660,36 @@ fun LyricsCustomizationScreen(
                         LyricsFontFamily.entries.forEach { family ->
                             NeoBrutalFilterChip(
                                 label = family.displayName,
-                                isSelected = lyrics.fontFamily == family,
+                                isSelected = lyrics.studioFontOverride == null && lyrics.fontFamily == family,
                                 selectedBackgroundColor = neo.buttonBg,
                                 selectedTextColor = neo.onButtonBg,
-                                onClick = { viewModel.updateLyricsSettings { it.copy(fontFamily = family) } },
+                                onClick = { viewModel.updateLyricsSettings { it.copy(fontFamily = family, studioFontOverride = null) } },
                                 modifier = Modifier.testTag("lyrics_font_family_${family.name.lowercase()}")
+                            )
+                        }
+                    }
+
+                    Text("EXTENDED STUDIO FONT OVERRIDE (${SoniqFontFamily.entries.size} FONTS)", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = neo.textPrimary)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        NeoBrutalFilterChip(
+                            label = "Classic Mode",
+                            isSelected = lyrics.studioFontOverride == null,
+                            selectedBackgroundColor = neo.yellow,
+                            selectedTextColor = neo.onYellow,
+                            onClick = { viewModel.updateLyricsSettings { it.copy(studioFontOverride = null) } },
+                            modifier = Modifier.testTag("lyrics_studio_font_classic")
+                        )
+                        SoniqFontFamily.entries.forEach { sFont ->
+                            NeoBrutalFilterChip(
+                                label = sFont.displayName,
+                                isSelected = lyrics.studioFontOverride == sFont,
+                                selectedBackgroundColor = neo.buttonBg,
+                                selectedTextColor = neo.onButtonBg,
+                                onClick = { viewModel.updateLyricsSettings { it.copy(studioFontOverride = sFont) } },
+                                modifier = Modifier.testTag("lyrics_studio_font_${sFont.name.lowercase()}")
                             )
                         }
                     }
@@ -660,6 +762,7 @@ fun LyricsCustomizationScreen(
                         LyricsHighlightColor.entries.forEach { opt ->
                             Box(
                                 modifier = Modifier
+                                    .minimumInteractiveComponentSize()
                                     .size(34.dp)
                                     .clip(RoundedCornerShape(4.dp))
                                     .background(Color(opt.colorHex))
@@ -774,6 +877,18 @@ fun LyricsCustomizationScreen(
                             modifier = Modifier.testTag("lyrics_autoscroll_switch")
                         )
                     }
+
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Auto-Scroll Speed", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = neo.textPrimary)
+                        Text(String.format(Locale.getDefault(), "%.2fx", lyrics.autoScrollSpeed), style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold), color = neo.buttonBg)
+                    }
+                    Slider(
+                        value = lyrics.autoScrollSpeed,
+                        onValueChange = { v -> viewModel.updateLyricsSettings { it.copy(autoScrollSpeed = v) } },
+                        valueRange = 0.5f..2.0f,
+                        colors = SliderDefaults.colors(thumbColor = neo.sliderColor, activeTrackColor = neo.sliderColor),
+                        modifier = Modifier.testTag("lyrics_scroll_speed_slider")
+                    )
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),

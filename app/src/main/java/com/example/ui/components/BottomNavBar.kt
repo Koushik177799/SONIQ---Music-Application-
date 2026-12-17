@@ -51,11 +51,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
+import com.example.data.model.AnimationPerformanceMode
+import com.example.data.model.NavAnimationStyle
 import com.example.data.model.NavIconPack
 import com.example.data.model.NavTabId
 import com.example.data.model.NavigationBarStyle
 import com.example.data.model.NavigationCustomizationSettings
 import com.example.data.model.NavigationLayoutMode
+import com.example.ui.theme.LocalAnimationPerformanceMode
 import com.example.ui.theme.SoniqThemeEngine
 import com.example.ui.theme.fontStudio
 import com.example.ui.theme.neoBrutal
@@ -183,13 +191,22 @@ fun SoniqBottomNavBar(
     val isDocked = navCustomization.layoutMode == NavigationLayoutMode.BOTTOM_DOCKED ||
         navBarStyle == NavigationBarStyle.DOCKED_CAPSULE
     val isMinimal = navCustomization.layoutMode == NavigationLayoutMode.BOTTOM_MINIMAL
-    val iconScale = neo.iconSizeScale
+    val isCompact = navCustomization.compactMode
+    val iconScale = neo.iconSizeScale * (if (isCompact) 0.90f else 1.0f)
+    val animPerf = LocalAnimationPerformanceMode.current
+    val resolvedHeight = if (isCompact) {
+        (navCustomization.navBarHeightDp - 10).coerceIn(48, 72).dp
+    } else if (isMinimal) {
+        navCustomization.navBarHeightDp.coerceIn(48, 76).coerceAtMost(58).dp
+    } else {
+        navCustomization.navBarHeightDp.coerceIn(48, 84).dp
+    }
 
     val outerModifier = if (isTopMode) {
         modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .padding(horizontal = if (isCompact) 8.dp else 12.dp, vertical = if (isCompact) 3.dp else 6.dp)
     } else if (isDocked) {
         modifier
             .fillMaxWidth()
@@ -199,7 +216,7 @@ fun SoniqBottomNavBar(
         modifier
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .padding(horizontal = if (isCompact) 8.dp else 12.dp, vertical = if (isCompact) 3.dp else 6.dp)
     }
 
     Box(
@@ -209,7 +226,7 @@ fun SoniqBottomNavBar(
         NeoBrutalCard(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(if (isMinimal) 54.dp else 60.dp),
+                .height(resolvedHeight),
             backgroundColor = barBg,
             borderColor = neo.border,
             shadowColor = neo.shadow,
@@ -221,19 +238,54 @@ fun SoniqBottomNavBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(if (isMinimal) 54.dp else 60.dp)
-                    .padding(horizontal = 8.dp),
+                    .height(resolvedHeight)
+                    .padding(horizontal = if (isCompact) 4.dp else 8.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 visibleItems.forEach { item ->
                     val isSelected = currentDestination == item.destination
                     val interactionSource = remember { MutableInteractionSource() }
+                    val allowNavAnim = animPerf == AnimationPerformanceMode.FULL &&
+                        navCustomization.navAnimationStyle != NavAnimationStyle.INSTANT
+                    val targetScale = when {
+                        !allowNavAnim -> 1.0f
+                        isSelected && navCustomization.navAnimationStyle == NavAnimationStyle.SPRING_SCALE -> 1.04f
+                        !isSelected && navCustomization.navAnimationStyle == NavAnimationStyle.SPRING_SCALE -> 0.96f
+                        else -> 1.0f
+                    }
+                    val animScale = if (allowNavAnim && navCustomization.navAnimationStyle == NavAnimationStyle.SPRING_SCALE) {
+                        animateFloatAsState(
+                            targetValue = targetScale,
+                            animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+                            label = "nav_scale"
+                        ).value
+                    } else 1.0f
+                    val animAlpha = if (allowNavAnim && navCustomization.navAnimationStyle == NavAnimationStyle.SOFT_FADE) {
+                        animateFloatAsState(
+                            targetValue = if (isSelected) 1f else 0.72f,
+                            animationSpec = tween(180),
+                            label = "nav_alpha"
+                        ).value
+                    } else 1.0f
+                    val animTranslateY = if (allowNavAnim && navCustomization.navAnimationStyle == NavAnimationStyle.SMOOTH_SLIDE) {
+                        animateFloatAsState(
+                            targetValue = if (isSelected) -2f else 0f,
+                            animationSpec = tween(180),
+                            label = "nav_slide"
+                        ).value
+                    } else 0f
 
                     if (isSelected && !isMinimal) {
                         NeoBrutalCard(
                             modifier = Modifier
-                                .height(42.dp)
+                                .height((resolvedHeight.value * 0.70f).coerceIn(36f, 52f).dp)
+                                .graphicsLayer {
+                                    scaleX = animScale
+                                    scaleY = animScale
+                                    alpha = animAlpha
+                                    translationY = animTranslateY
+                                }
                                 .testTag(item.testTag),
                             backgroundColor = selectedTabBg,
                             borderColor = neo.border,
@@ -247,7 +299,7 @@ fun SoniqBottomNavBar(
                             Row(
                                 modifier = Modifier
                                     .align(Alignment.Center)
-                                    .padding(horizontal = 12.dp),
+                                    .padding(horizontal = if (isCompact) 9.dp else 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.Center
                             ) {
@@ -263,7 +315,7 @@ fun SoniqBottomNavBar(
                                         text = item.activePillLabel,
                                         style = fontStudio.navLabelStyle.copy(
                                             fontWeight = FontWeight.ExtraBold,
-                                            fontSize = 11.5.sp,
+                                            fontSize = if (isCompact) 10.5.sp else 11.5.sp,
                                             letterSpacing = 0.6.sp
                                         ),
                                         color = selectedIconTint,
@@ -277,6 +329,12 @@ fun SoniqBottomNavBar(
                         Box(
                             modifier = Modifier
                                 .size(48.dp)
+                                .graphicsLayer {
+                                    scaleX = animScale
+                                    scaleY = animScale
+                                    alpha = animAlpha
+                                    translationY = animTranslateY
+                                }
                                 .clickable(
                                     interactionSource = interactionSource,
                                     indication = LocalIndication.current,

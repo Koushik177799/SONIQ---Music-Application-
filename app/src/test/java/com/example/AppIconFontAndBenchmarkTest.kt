@@ -122,11 +122,11 @@ class AppIconFontAndBenchmarkTest {
     }
 
     @Test
-    fun all22OfflineFonts_resolvePersistAndRoundTripViaProfiles() {
+    fun all24OfflineFonts_resolvePersistAndRoundTripViaProfiles() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val repo = SettingsRepository(app)
 
-        assertEquals(22, SoniqFontFamily.entries.size)
+        assertEquals(24, SoniqFontFamily.entries.size)
         SoniqFontFamily.entries.forEach { font ->
             assertNotNull("Font ${font.name} must resolve a Compose FontFamily", resolveSoniqFontFamily(font))
         }
@@ -189,9 +189,9 @@ class AppIconFontAndBenchmarkTest {
     }
 
     @Test
-    fun all25ThemesAndNavBarColorSlot_resolveAndPersistCleanly() {
+    fun all35ThemesAndNavBarColorSlot_resolveAndPersistCleanly() {
         val app = ApplicationProvider.getApplicationContext<Application>()
-        assertEquals(25, AppThemePreset.entries.size)
+        assertEquals(35, AppThemePreset.entries.size)
         assertEquals(14, ThemeColorSlot.entries.size)
 
         // Ensure every category has at least one theme preset

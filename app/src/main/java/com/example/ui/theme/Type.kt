@@ -6,6 +6,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -22,13 +23,14 @@ private fun singleTtfFamily(resId: Int): FontFamily = FontFamily(
     Font(resId, FontWeight.ExtraBold)
 )
 
-// ── Locally Bundled Google Fonts (21 offline .ttf assets) ──────────────────
+// ── Locally Bundled Google Fonts (23 offline .ttf assets + System Default) ──
 val InterFontFamily = singleTtfFamily(R.font.inter)
 val RobotoFontFamily = singleTtfFamily(R.font.roboto)
 val PoppinsFontFamily = singleTtfFamily(R.font.poppins)
 val MontserratFontFamily = singleTtfFamily(R.font.montserrat)
 val NunitoSansFontFamily = singleTtfFamily(R.font.nunito_sans)
 val ManropeFontFamily = singleTtfFamily(R.font.manrope)
+val DmSansFontFamily = singleTtfFamily(R.font.dm_sans)
 
 val PlayfairDisplayFontFamily = singleTtfFamily(R.font.playfair_display)
 val LoraFontFamily = singleTtfFamily(R.font.lora)
@@ -39,6 +41,7 @@ val OutfitFontFamily = singleTtfFamily(R.font.outfit)
 val UrbanistFontFamily = singleTtfFamily(R.font.urbanist)
 val PlusJakartaSansFontFamily = singleTtfFamily(R.font.plus_jakarta_sans)
 val RubikFontFamily = singleTtfFamily(R.font.rubik)
+val NunitoFontFamily = singleTtfFamily(R.font.nunito)
 
 val SpaceGroteskFontFamily = singleTtfFamily(R.font.space_grotesk)
 val OrbitronFontFamily = singleTtfFamily(R.font.orbitron)
@@ -56,6 +59,7 @@ fun resolveSoniqFontFamily(font: SoniqFontFamily): FontFamily = when (font) {
     SoniqFontFamily.MONTSERRAT -> MontserratFontFamily
     SoniqFontFamily.NUNITO_SANS -> NunitoSansFontFamily
     SoniqFontFamily.MANROPE -> ManropeFontFamily
+    SoniqFontFamily.DM_SANS -> DmSansFontFamily
     SoniqFontFamily.PLAYFAIR_DISPLAY -> PlayfairDisplayFontFamily
     SoniqFontFamily.LORA -> LoraFontFamily
     SoniqFontFamily.MERRIWEATHER -> MerriweatherFontFamily
@@ -64,6 +68,7 @@ fun resolveSoniqFontFamily(font: SoniqFontFamily): FontFamily = when (font) {
     SoniqFontFamily.URBANIST -> UrbanistFontFamily
     SoniqFontFamily.PLUS_JAKARTA_SANS -> PlusJakartaSansFontFamily
     SoniqFontFamily.RUBIK -> RubikFontFamily
+    SoniqFontFamily.NUNITO -> NunitoFontFamily
     SoniqFontFamily.SPACE_GROTESK -> SpaceGroteskFontFamily
     SoniqFontFamily.ORBITRON -> OrbitronFontFamily
     SoniqFontFamily.RAJDHANI -> RajdhaniFontFamily
@@ -105,6 +110,9 @@ data class ResolvedFontStudio(
     val headingFamily: FontFamily = OswaldFontFamily,
     val songTitleFamily: FontFamily = RobotoCondensedFontFamily,
     val artistFamily: FontFamily = RobotoCondensedFontFamily,
+    val albumNameFamily: FontFamily = RobotoCondensedFontFamily,
+    val buttonFamily: FontFamily = OswaldFontFamily,
+    val settingsFamily: FontFamily = RobotoCondensedFontFamily,
     val playerFamily: FontFamily = OswaldFontFamily,
     val lyricsFamily: FontFamily = RobotoCondensedFontFamily,
     val navigationFamily: FontFamily = RobotoCondensedFontFamily,
@@ -152,12 +160,17 @@ fun resolveFontStudio(
 
     val scale = studio.fontSizeScale.coerceIn(0.85f, 1.30f)
     val extraSpacing = studio.letterSpacingSp.coerceIn(-0.5f, 2.5f)
+    val lineMult = studio.lineHeightMultiplier.coerceIn(1.0f, 1.8f)
+    val fontStyle = if (studio.useCustomStudioFonts && studio.italicEnabled) FontStyle.Italic else FontStyle.Normal
     val baseWeight = resolveFontWeightPreset(studio.fontWeight)
 
     val appWide = if (studio.useCustomStudioFonts) resolveSoniqFontFamily(studio.appWideFont) else baseBody
     val heading = if (studio.useCustomStudioFonts) resolveSoniqFontFamily(studio.headingFont) else baseDisplay
     val songTitle = if (studio.useCustomStudioFonts) resolveSoniqFontFamily(studio.songTitleFont) else baseBody
     val artist = if (studio.useCustomStudioFonts) resolveSoniqFontFamily(studio.artistFont) else baseBody
+    val albumName = if (studio.useCustomStudioFonts) resolveSoniqFontFamily(studio.albumNameFont) else baseBody
+    val button = if (studio.useCustomStudioFonts) resolveSoniqFontFamily(studio.buttonFont) else baseDisplay
+    val settingsFam = if (studio.useCustomStudioFonts) resolveSoniqFontFamily(studio.settingsFont) else baseBody
     val player = if (studio.useCustomStudioFonts) resolveSoniqFontFamily(studio.playerFont) else baseDisplay
     val lyrics = if (studio.useCustomStudioFonts) resolveSoniqFontFamily(studio.lyricsFont) else baseBody
     val nav = if (studio.useCustomStudioFonts) resolveSoniqFontFamily(studio.navigationFont) else baseBody
@@ -171,26 +184,32 @@ fun resolveFontStudio(
         headingFamily = heading,
         songTitleFamily = songTitle,
         artistFamily = artist,
+        albumNameFamily = albumName,
+        buttonFamily = button,
+        settingsFamily = settingsFam,
         playerFamily = player,
         lyricsFamily = lyrics,
         navigationFamily = nav,
         trackTitleStyle = TextStyle(
             fontFamily = songTitle,
             fontWeight = titleWeight,
+            fontStyle = fontStyle,
             fontSize = (14.5f * scale).sp,
-            lineHeight = (18.5f * scale).sp,
+            lineHeight = (14.5f * scale * lineMult).sp,
             letterSpacing = (0.15f + extraSpacing).sp
         ),
         trackSubtitleStyle = TextStyle(
             fontFamily = artist,
             fontWeight = artistWeight,
+            fontStyle = fontStyle,
             fontSize = (12f * scale).sp,
-            lineHeight = (16f * scale).sp,
+            lineHeight = (12f * scale * lineMult).sp,
             letterSpacing = (0.2f + extraSpacing * 0.5f).sp
         ),
         navLabelStyle = TextStyle(
             fontFamily = nav,
             fontWeight = FontWeight.ExtraBold,
+            fontStyle = fontStyle,
             fontSize = (11f * scale.coerceAtMost(1.12f)).sp,
             lineHeight = (14f * scale.coerceAtMost(1.12f)).sp,
             letterSpacing = (0.45f + extraSpacing * 0.5f).sp
@@ -207,6 +226,8 @@ fun buildSoniqTypography(
     val bodyFamily = resolved.appWideFamily
     val scale = fontStudio.fontSizeScale.coerceIn(0.85f, 1.30f)
     val extraSpacing = fontStudio.letterSpacingSp.coerceIn(-0.5f, 2.5f)
+    val lineMult = fontStudio.lineHeightMultiplier.coerceIn(1.0f, 1.8f)
+    val fontStyle = if (fontStudio.useCustomStudioFonts && fontStudio.italicEnabled) FontStyle.Italic else FontStyle.Normal
     val boldWeight = if (fontStudio.useCustomStudioFonts) {
         resolveFontWeightPreset(fontStudio.fontWeight)
     } else {
@@ -222,92 +243,105 @@ fun buildSoniqTypography(
         displayLarge = TextStyle(
             fontFamily = displayFamily,
             fontWeight = extraBoldWeight,
+            fontStyle = fontStyle,
             fontSize = (36f * scale).sp,
-            lineHeight = (40f * scale).sp,
+            lineHeight = (36f * scale * (lineMult * 0.92f).coerceAtLeast(1.05f)).sp,
             letterSpacing = (-0.5f + extraSpacing).sp
         ),
         headlineLarge = TextStyle(
             fontFamily = displayFamily,
             fontWeight = extraBoldWeight,
+            fontStyle = fontStyle,
             fontSize = (28f * scale).sp,
-            lineHeight = (32f * scale).sp,
+            lineHeight = (28f * scale * (lineMult * 0.94f).coerceAtLeast(1.08f)).sp,
             letterSpacing = (-0.2f + extraSpacing).sp
         ),
         headlineMedium = TextStyle(
             fontFamily = displayFamily,
             fontWeight = boldWeight,
+            fontStyle = fontStyle,
             fontSize = (24f * scale).sp,
-            lineHeight = (28f * scale).sp,
+            lineHeight = (24f * scale * (lineMult * 0.95f).coerceAtLeast(1.1f)).sp,
             letterSpacing = extraSpacing.sp
         ),
         headlineSmall = TextStyle(
             fontFamily = displayFamily,
             fontWeight = boldWeight,
+            fontStyle = fontStyle,
             fontSize = (20f * scale).sp,
-            lineHeight = (24f * scale).sp,
+            lineHeight = (20f * scale * lineMult).sp,
             letterSpacing = (0.2f + extraSpacing).sp
         ),
         titleLarge = TextStyle(
             fontFamily = displayFamily,
             fontWeight = boldWeight,
+            fontStyle = fontStyle,
             fontSize = (20f * scale).sp,
-            lineHeight = (24f * scale).sp,
+            lineHeight = (20f * scale * lineMult).sp,
             letterSpacing = (0.2f + extraSpacing).sp
         ),
         titleMedium = TextStyle(
             fontFamily = displayFamily,
             fontWeight = boldWeight,
+            fontStyle = fontStyle,
             fontSize = (16f * scale).sp,
-            lineHeight = (20f * scale).sp,
+            lineHeight = (16f * scale * lineMult).sp,
             letterSpacing = (0.2f + extraSpacing).sp
         ),
         titleSmall = TextStyle(
             fontFamily = resolved.songTitleFamily,
             fontWeight = boldWeight,
+            fontStyle = fontStyle,
             fontSize = (14f * scale).sp,
-            lineHeight = (18f * scale).sp,
+            lineHeight = (14f * scale * lineMult).sp,
             letterSpacing = (0.15f + extraSpacing).sp
         ),
         bodyLarge = TextStyle(
             fontFamily = bodyFamily,
             fontWeight = FontWeight.Medium,
+            fontStyle = fontStyle,
             fontSize = (15f * scale).sp,
-            lineHeight = (20f * scale).sp,
+            lineHeight = (15f * scale * lineMult).sp,
             letterSpacing = (0.1f + extraSpacing * 0.5f).sp
         ),
         bodyMedium = TextStyle(
             fontFamily = bodyFamily,
             fontWeight = FontWeight.Normal,
+            fontStyle = fontStyle,
             fontSize = (14f * scale).sp,
-            lineHeight = (19f * scale).sp,
+            lineHeight = (14f * scale * lineMult).sp,
             letterSpacing = (0.15f + extraSpacing * 0.5f).sp
         ),
         bodySmall = TextStyle(
             fontFamily = resolved.artistFamily,
             fontWeight = FontWeight.Normal,
+            fontStyle = fontStyle,
             fontSize = (12f * scale).sp,
-            lineHeight = (16f * scale).sp,
+            lineHeight = (12f * scale * lineMult).sp,
             letterSpacing = (0.2f + extraSpacing * 0.5f).sp
         ),
         labelLarge = TextStyle(
-            fontFamily = resolved.navigationFamily,
+            fontFamily = resolved.buttonFamily,
             fontWeight = boldWeight,
+            fontStyle = fontStyle,
             fontSize = (13f * scale).sp,
-            lineHeight = (16f * scale).sp,
+            lineHeight = (13f * scale * lineMult).sp,
             letterSpacing = (0.35f + extraSpacing * 0.5f).sp
         ),
         labelMedium = TextStyle(
-            fontFamily = bodyFamily,
+            fontFamily = resolved.settingsFamily,
             fontWeight = boldWeight,
+            fontStyle = fontStyle,
             fontSize = (11.5f * scale).sp,
-            lineHeight = (14f * scale).sp,
+            lineHeight = (11.5f * scale * lineMult).sp,
             letterSpacing = (0.45f + extraSpacing * 0.5f).sp
         ),
         labelSmall = TextStyle(
-            fontFamily = bodyFamily,
+            fontFamily = resolved.albumNameFamily,
             fontWeight = boldWeight,
+            fontStyle = fontStyle,
             fontSize = (10f * scale).sp,
-            lineHeight = (13f * scale).sp,
+            lineHeight = (10f * scale * lineMult).sp,
             letterSpacing = (0.45f + extraSpacing * 0.5f).sp
         )
     )

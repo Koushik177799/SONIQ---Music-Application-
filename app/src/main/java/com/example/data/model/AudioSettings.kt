@@ -67,6 +67,8 @@ data class LyricsCustomizationSettings(
     val backgroundStyle: LyricsBackgroundStyle = LyricsBackgroundStyle.THEME_SOLID,
     val animationStyle: LyricsAnimationStyle = LyricsAnimationStyle.SMOOTH_SPRING,
     val autoScrollEnabled: Boolean = true,
+    val autoScrollSpeed: Float = 1.0f,
+    val studioFontOverride: SoniqFontFamily? = null,
     val defaultOffsetMs: Long = 0L,
     val fullScreenMode: Boolean = false,
     val isWordByWordKaraokeEnabled: Boolean = false,
@@ -116,8 +118,13 @@ enum class CustomAppIcon(val displayName: String, val colorHex: Long) {
 
 enum class VisualizerType(val displayName: String) {
     SPECTRUM_BARS("Spectrum Bars"),
-    SOUND_WAVE("Fluid Wave"),
-    CIRCULAR_PULSE("Sonic Rings"),
+    SOUND_WAVE("Waveform"),
+    CIRCULAR_PULSE("Circular Spectrum"),
+    CIRCULAR_WAVEFORM("Circular Waveform"),
+    RETRO_EQUALIZER("Retro Equalizer"),
+    NEON_VISUALIZER("Neon Visualizer"),
+    MINIMAL_VISUALIZER("Minimal Visualizer"),
+    ARTWORK_REACTIVE("Artwork Reactive"),
     GLOWING_ORB("Luminescent Aura")
 }
 
@@ -266,6 +273,10 @@ data class PlayerSettings(
     val granularAnimations: GranularAnimationSettings = GranularAnimationSettings(),
     val displayCustomization: DisplayCustomizationSettings = DisplayCustomizationSettings(),
     val fontStudioSettings: FontStudioSettings = FontStudioSettings(),
+    val themeSchedule: ThemeScheduleSettings = ThemeScheduleSettings(),
+    val visualizerCustomization: VisualizerCustomizationSettings = VisualizerCustomizationSettings(),
+    val gestureCustomization: GestureCustomizationSettings = GestureCustomizationSettings(),
+    val advancedPlayback: AdvancedPlaybackSettings = AdvancedPlaybackSettings(),
     val activeProfileId: String? = null,
     val savedProfiles: List<CustomizationProfile> = emptyList(),
     val showPlaybackNotifications: Boolean = true,

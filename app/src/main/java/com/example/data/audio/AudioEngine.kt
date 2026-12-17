@@ -109,8 +109,12 @@ class AudioEngine(private val context: Context) {
     private var positionUpdateJob: Job? = null
     private var visualizerJob: Job? = null
     private var sleepTimerJob: Job? = null
+    private var fadeVolumeJob: Job? = null
+    private var fadeMultiplier: Float = 1.0f
 
     var onTrackCompleted: (() -> Unit)? = null
+    var onHeadphoneConnected: ((isBluetooth: Boolean) -> Unit)? = null
+    var onHeadphoneDisconnected: ((isBluetooth: Boolean) -> Unit)? = null
 
     private fun wakeProgressTracker() {
         progressWakeup.tryEmit(Unit)
@@ -174,10 +178,36 @@ class AudioEngine(private val context: Context) {
     private val audioDeviceCallback = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
             refreshAudioOutputDevice()
+            val devices = addedDevices ?: return
+            val hasBt = devices.any {
+                it.isSink && (it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                    it.type == AudioDeviceInfo.TYPE_BLE_HEADSET)
+            }
+            val hasWiredOrHeadphones = devices.any {
+                it.isSink && (it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+                    it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                    it.type == AudioDeviceInfo.TYPE_USB_HEADSET)
+            }
+            if (hasBt || hasWiredOrHeadphones) {
+                onHeadphoneConnected?.invoke(hasBt)
+            }
         }
 
         override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
             refreshAudioOutputDevice()
+            val devices = removedDevices ?: return
+            val hasBt = devices.any {
+                it.isSink && (it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                    it.type == AudioDeviceInfo.TYPE_BLE_HEADSET)
+            }
+            val hasAnyHeadphone = hasBt || devices.any {
+                it.isSink && (it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+                    it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                    it.type == AudioDeviceInfo.TYPE_USB_HEADSET)
+            }
+            if (hasAnyHeadphone) {
+                onHeadphoneDisconnected?.invoke(hasBt)
+            }
         }
     }
 
@@ -247,11 +277,38 @@ class AudioEngine(private val context: Context) {
     }
 
     /**
-     * Plays a track using ExoPlayer inside the foreground service.
+     * Restores last played track & timestamp in a paused state on startup so users can
+     * immediately resume where they left off without sudden unwanted audio playback.
      */
-    fun playTrack(track: Track, startPositionMs: Long = 0L) {
+    fun restorePausedTrackPosition(track: Track, positionMs: Long) {
+        if (_playbackState.value.currentTrack != null) return
+        val dur = track.durationMs.coerceAtLeast(1L)
+        val safePos = positionMs.coerceIn(0L, dur)
+        _playbackState.value = _playbackState.value.copy(
+            currentTrack = track,
+            isPlaying = false,
+            isBuffering = false,
+            currentPositionMs = safePos,
+            durationMs = dur,
+            audioTelemetry = AudioTelemetry(
+                sampleRateHz = if (track.sampleRateHz > 0) track.sampleRateHz else 48000,
+                bitDepth = if (track.bitDepth > 0) track.bitDepth else 24,
+                format = track.fileFormat.ifBlank { "FLAC" },
+                bitrateKbps = if (track.bitrateKbps > 0) track.bitrateKbps else 920,
+                channels = "Stereo (2.0)"
+            )
+        )
+    }
+
+    /**
+     * Plays a track using ExoPlayer inside the foreground service with optional fade-in.
+     */
+    fun playTrack(track: Track, startPositionMs: Long = 0L, fadeInMs: Int = 0) {
         scope.launch {
             try {
+                fadeVolumeJob?.cancel()
+                fadeMultiplier = if (fadeInMs > 50) 0.08f else 1.0f
+
                 val telemetry = AudioTelemetry(
                     sampleRateHz = if (track.sampleRateHz > 0) track.sampleRateHz else 48000,
                     bitDepth = if (track.bitDepth > 0) track.bitDepth else 24,
@@ -295,6 +352,9 @@ class AudioEngine(private val context: Context) {
                         initAudioEffects(sessionId)
                     }
                     applyVolumeAndBalance()
+                    if (fadeInMs > 50) {
+                        startVolumeFade(from = 0.08f, to = 1.0f, durationMs = fadeInMs)
+                    }
                     if (_playbackState.value.currentTrack?.id == track.id) {
                         _playbackState.value = _playbackState.value.copy(
                             isPlaying = true,
@@ -317,6 +377,9 @@ class AudioEngine(private val context: Context) {
                                     initAudioEffects(sessionId)
                                 }
                                 applyVolumeAndBalance()
+                                if (fadeInMs > 50) {
+                                    startVolumeFade(from = 0.08f, to = 1.0f, durationMs = fadeInMs)
+                                }
                             }
                             return@launch
                         }
@@ -326,6 +389,7 @@ class AudioEngine(private val context: Context) {
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Error playing track via ExoPlayer", e)
+                fadeMultiplier = 1.0f
                 _playbackState.value = _playbackState.value.copy(
                     isPlaying = false,
                     isBuffering = false,
@@ -335,39 +399,98 @@ class AudioEngine(private val context: Context) {
         }
     }
 
-    fun togglePlayPause() {
+    private fun startVolumeFade(
+        from: Float,
+        to: Float,
+        durationMs: Int,
+        onFinished: (() -> Unit)? = null
+    ) {
+        fadeVolumeJob?.cancel()
+        val safeDur = durationMs.coerceIn(50, 5000)
+        fadeVolumeJob = scope.launch {
+            val steps = (safeDur / 40).coerceIn(4, 50)
+            val stepDelay = (safeDur / steps).toLong().coerceAtLeast(16L)
+            for (i in 1..steps) {
+                val frac = i.toFloat() / steps.toFloat()
+                fadeMultiplier = from + (to - from) * frac
+                applyVolumeAndBalance()
+                delay(stepDelay)
+            }
+            fadeMultiplier = to
+            applyVolumeAndBalance()
+            onFinished?.invoke()
+        }
+    }
+
+    fun togglePlayPause(fadeInMs: Int = 0, fadeOutMs: Int = 0) {
         val service = getService()
         if (service != null) {
-            val active = service.isPlaying() || service.isPlayWhenReady()
+            val active = service.isPlaying() || service.isPlayWhenReady() || _playbackState.value.isPlaying
             if (active) {
-                service.pause()
+                pause(fadeOutMs)
             } else {
-                service.resume()
+                val track = _playbackState.value.currentTrack
+                if (service.getActiveTrack() == null && track != null) {
+                    playTrack(track, _playbackState.value.currentPositionMs, fadeInMs)
+                } else {
+                    resume(fadeInMs)
+                }
             }
-            _playbackState.value = _playbackState.value.copy(
-                isPlaying = !active,
-                isBuffering = if (!active) service.isBuffering() else false
-            )
         } else {
             val cur = _playbackState.value.isPlaying
-            _playbackState.value = _playbackState.value.copy(isPlaying = !cur)
+            val track = _playbackState.value.currentTrack
+            if (!cur && track != null) {
+                playTrack(track, _playbackState.value.currentPositionMs, fadeInMs)
+            } else {
+                _playbackState.value = _playbackState.value.copy(isPlaying = !cur)
+                wakeProgressTracker()
+            }
         }
-        wakeProgressTracker()
     }
 
-    fun pause() {
-        getService()?.pause()
-        _playbackState.value = _playbackState.value.copy(isPlaying = false, isBuffering = false)
+    fun pause(fadeOutMs: Int = 0) {
+        fadeVolumeJob?.cancel()
+        if (fadeOutMs > 50 && _playbackState.value.isPlaying && getService() != null) {
+            _playbackState.value = _playbackState.value.copy(isPlaying = false, isBuffering = false)
+            startVolumeFade(from = fadeMultiplier, to = 0.02f, durationMs = fadeOutMs) {
+                getService()?.pause()
+                fadeMultiplier = 1.0f
+                applyVolumeAndBalance()
+            }
+        } else {
+            getService()?.pause()
+            fadeMultiplier = 1.0f
+            applyVolumeAndBalance()
+            _playbackState.value = _playbackState.value.copy(isPlaying = false, isBuffering = false)
+        }
     }
 
-    fun resume() {
+    fun resume(fadeInMs: Int = 0) {
+        fadeVolumeJob?.cancel()
         val service = getService()
+        val track = _playbackState.value.currentTrack
+        if (service != null && service.getActiveTrack() == null && track != null) {
+            playTrack(track, _playbackState.value.currentPositionMs, fadeInMs)
+            return
+        }
         if (service != null) {
+            if (fadeInMs > 50) {
+                fadeMultiplier = 0.08f
+                applyVolumeAndBalance()
+            } else {
+                fadeMultiplier = 1.0f
+                applyVolumeAndBalance()
+            }
             service.resume()
             _playbackState.value = _playbackState.value.copy(
                 isPlaying = true,
                 isBuffering = service.isBuffering()
             )
+            if (fadeInMs > 50) {
+                startVolumeFade(from = 0.08f, to = 1.0f, durationMs = fadeInMs)
+            }
+        } else if (track != null) {
+            playTrack(track, _playbackState.value.currentPositionMs, fadeInMs)
         } else {
             _playbackState.value = _playbackState.value.copy(isPlaying = true)
         }
@@ -624,10 +747,9 @@ class AudioEngine(private val context: Context) {
 
     private fun applyVolumeAndBalance() {
         val service = getService() ?: return
-        val balance = _playbackState.value.stereoBalance
         val masterVol = _playbackState.value.volume
         val preampFactor = (10.0.pow(_playbackState.value.preampGainDb / 20.0)).toFloat()
-        val calculatedVol = (masterVol * preampFactor).coerceIn(0f, 1f)
+        val calculatedVol = (masterVol * preampFactor * fadeMultiplier).coerceIn(0f, 1f)
         service.setVolume(calculatedVol)
     }
 
@@ -639,7 +761,7 @@ class AudioEngine(private val context: Context) {
     // SLEEP TIMER & FADE OUT
     // =========================================================================
 
-    fun startSleepTimer(minutes: Int) {
+    fun startSleepTimer(minutes: Int, fadeOutEnabled: Boolean = true) {
         sleepTimerJob?.cancel()
         if (minutes <= 0) {
             cancelSleepTimer()
@@ -658,8 +780,8 @@ class AudioEngine(private val context: Context) {
                 totalSeconds--
                 _playbackState.value = _playbackState.value.copy(sleepTimerRemainingSeconds = totalSeconds)
 
-                // Smoothly fade out in the last 15 seconds
-                if (totalSeconds in 1..15) {
+                // Smoothly fade out in the last 15 seconds if enabled
+                if (fadeOutEnabled && totalSeconds in 1..15) {
                     val fadeVol = totalSeconds / 15f
                     setMasterVolume(fadeVol)
                 }
@@ -814,6 +936,7 @@ class AudioEngine(private val context: Context) {
         positionUpdateJob?.cancel()
         visualizerJob?.cancel()
         sleepTimerJob?.cancel()
+        fadeVolumeJob?.cancel()
         try {
             audioManager?.unregisterAudioDeviceCallback(audioDeviceCallback)
         } catch (_: Exception) {}

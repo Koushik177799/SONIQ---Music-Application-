@@ -135,7 +135,11 @@ fun HomeScreen(
     }
 
     val homeCust = playerSettings.homeCustomization
-    val sectionSpacing = homeCust.sectionSpacingDp.coerceIn(4, 24).dp
+    val sectionSpacing = if (homeCust.compactMode) {
+        (homeCust.sectionSpacingDp - 3).coerceIn(4, 20).dp
+    } else {
+        homeCust.sectionSpacingDp.coerceIn(4, 24).dp
+    }
 
     LazyColumn(
         modifier = modifier
@@ -377,7 +381,8 @@ fun HomeScreen(
                 HomeCustomSectionShelf(
                     section = section,
                     viewModel = viewModel,
-                    sortedTracks = sortedHomeTracks
+                    sortedTracks = sortedHomeTracks,
+                    homeCust = homeCust
                 )
             }
         }
@@ -536,6 +541,8 @@ fun HomeScreen(
                                 track = track,
                                 cols = cols,
                                 viewModel = viewModel,
+                                compactMode = homeCust.compactMode,
+                                cardCornerRadiusDp = homeCust.cardCornerRadiusDp,
                                 onClick = { viewModel.playTrackList(filteredTracks, flatIdx) },
                                 modifier = Modifier.weight(1f)
                             )
@@ -557,7 +564,9 @@ fun HomeScreen(
                     viewModel = viewModel,
                     actions = trackRowActions,
                     artworkSizeDp = homeCust.artworkSizeDp,
-                    songCardStyle = homeCust.songCardStyle
+                    songCardStyle = homeCust.songCardStyle,
+                    compactMode = homeCust.compactMode,
+                    cardCornerRadiusDp = homeCust.cardCornerRadiusDp
                 )
             }
         }
@@ -715,7 +724,9 @@ private fun HomeTrackRowSlot(
     viewModel: SoniqViewModel,
     actions: TrackRowActions,
     artworkSizeDp: Int,
-    songCardStyle: com.example.data.model.SongCardStyle
+    songCardStyle: com.example.data.model.SongCardStyle,
+    compactMode: Boolean,
+    cardCornerRadiusDp: Int
 ) {
     val nowPlaying by viewModel.nowPlayingMeta.collectAsStateWithLifecycle()
     val isCurrent = nowPlaying.currentTrack?.id == track.id
@@ -726,7 +737,9 @@ private fun HomeTrackRowSlot(
         isPlaying = isCurrent && nowPlaying.isPlaying,
         actions = actions,
         artworkSizeDp = artworkSizeDp,
-        songCardStyle = songCardStyle
+        songCardStyle = songCardStyle,
+        compactMode = compactMode,
+        cardCornerRadiusDp = cardCornerRadiusDp
     )
 }
 
@@ -735,6 +748,8 @@ private fun HomeGridTrackCard(
     track: Track,
     cols: Int,
     viewModel: SoniqViewModel,
+    compactMode: Boolean,
+    cardCornerRadiusDp: Int,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -742,26 +757,29 @@ private fun HomeGridTrackCard(
     val fonts = MaterialTheme.fontStudio
     val nowPlaying by viewModel.nowPlayingMeta.collectAsStateWithLifecycle()
     val isCurrent = nowPlaying.currentTrack?.id == track.id
+    val resolvedCorner = if (cardCornerRadiusDp >= 0) cardCornerRadiusDp.coerceIn(0, 24).dp else neo.cornerRadius
+    val baseArtSize = if (cols >= 3) 82 else 108
+    val artDp = (if (compactMode) baseArtSize - 10 else baseArtSize).dp
 
     NeoBrutalCard(
         modifier = modifier.testTag("track_row_${track.id}"),
         backgroundColor = if (isCurrent) neo.yellow.copy(alpha = 0.25f) else neo.card,
-        cornerRadius = neo.cornerRadius,
+        cornerRadius = resolvedCorner,
         onClick = onClick
     ) {
         Column(
-            modifier = Modifier.padding(8.dp),
+            modifier = Modifier.padding(if (compactMode) 6.dp else 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             SoniqTrackThumbnail(
                 coverUrl = track.coverUrl,
                 contentDescription = track.title,
-                sizeDp = if (cols >= 3) 82.dp else 108.dp,
+                sizeDp = artDp,
                 borderColor = neo.border,
                 borderWidth = 1.4.dp,
                 targetSizePx = 192
             )
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(if (compactMode) 4.dp else 6.dp))
             Text(
                 text = track.title,
                 style = fonts.trackTitleStyle,
@@ -857,20 +875,24 @@ private fun HomeFilterChipsRow(
 private fun HomeCustomSectionShelf(
     section: com.example.data.model.HomeSectionId,
     viewModel: SoniqViewModel,
-    sortedTracks: List<Track>
+    sortedTracks: List<Track>,
+    homeCust: com.example.data.model.HomeCustomizationSettings
 ) {
     val neo = MaterialTheme.neoBrutal
     val recentlyPlayed by viewModel.recentlyPlayedTracks.collectAsStateWithLifecycle()
     val favorites by viewModel.favoriteTracks.collectAsStateWithLifecycle()
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
+    val sectionCorner = if (homeCust.cardCornerRadiusDp >= 0) homeCust.cardCornerRadiusDp.coerceIn(0, 24).dp else neo.cornerRadius
 
     when (section) {
         com.example.data.model.HomeSectionId.RECENTLY_PLAYED -> {
             if (recentlyPlayed.isEmpty()) return
             HomeTrackShelfRow(
-                title = "RECENTLY PLAYED",
+                title = homeCust.getSectionTitle(section).uppercase(),
                 tracks = recentlyPlayed.take(10),
                 testTag = "home_shelf_recently_played",
+                cornerRadius = sectionCorner,
+                compactMode = homeCust.compactMode,
                 onPlay = { idx -> viewModel.playTrackList(recentlyPlayed, idx) }
             )
         }
@@ -881,9 +903,11 @@ private fun HomeCustomSectionShelf(
             }
             if (recentAdded.isEmpty()) return
             HomeTrackShelfRow(
-                title = "RECENTLY ADDED",
+                title = homeCust.getSectionTitle(section).uppercase(),
                 tracks = recentAdded,
                 testTag = "home_shelf_recently_added",
+                cornerRadius = sectionCorner,
+                compactMode = homeCust.compactMode,
                 onPlay = { idx -> viewModel.playTrackList(recentAdded, idx) }
             )
         }
@@ -891,9 +915,11 @@ private fun HomeCustomSectionShelf(
         com.example.data.model.HomeSectionId.FAVOURITE_SONGS -> {
             if (favorites.isEmpty()) return
             HomeTrackShelfRow(
-                title = "FAVOURITE SONGS",
+                title = homeCust.getSectionTitle(section).uppercase(),
                 tracks = favorites.take(10),
                 testTag = "home_shelf_favourites",
+                cornerRadius = sectionCorner,
+                compactMode = homeCust.compactMode,
                 onPlay = { idx -> viewModel.playTrackList(favorites, idx) }
             )
         }
@@ -906,9 +932,11 @@ private fun HomeCustomSectionShelf(
             }
             if (recommended.isEmpty()) return
             HomeTrackShelfRow(
-                title = "RECOMMENDED LOCAL",
+                title = homeCust.getSectionTitle(section).uppercase(),
                 tracks = recommended,
                 testTag = "home_shelf_recommended",
+                cornerRadius = sectionCorner,
+                compactMode = homeCust.compactMode,
                 onPlay = { idx -> viewModel.playTrackList(recommended, idx) }
             )
         }
@@ -925,10 +953,10 @@ private fun HomeCustomSectionShelf(
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("home_shelf_albums"),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(if (homeCust.compactMode) 6.dp else 8.dp)
             ) {
                 Text(
-                    text = "ALBUMS (${albums.size})",
+                    text = "${homeCust.getSectionTitle(section).uppercase()} (${albums.size})",
                     style = MaterialTheme.typography.labelLarge.copy(
                         fontWeight = FontWeight.ExtraBold,
                         letterSpacing = 0.9.sp
@@ -938,18 +966,18 @@ private fun HomeCustomSectionShelf(
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(albums, key = { it.first }) { (albumName, cover, albumTracks) ->
                         NeoBrutalCard(
-                            modifier = Modifier.width(126.dp),
+                            modifier = Modifier.width(if (homeCust.compactMode) 114.dp else 126.dp),
                             backgroundColor = neo.card,
-                            cornerRadius = neo.cornerRadius,
+                            cornerRadius = sectionCorner,
                             onClick = { viewModel.playTrackList(albumTracks, 0) }
                         ) {
-                            Column(modifier = Modifier.padding(8.dp)) {
+                            Column(modifier = Modifier.padding(if (homeCust.compactMode) 6.dp else 8.dp)) {
                                 com.example.ui.components.SoniqArtworkImage(
                                     model = cover,
                                     contentDescription = albumName,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(92.dp),
+                                        .height(if (homeCust.compactMode) 82.dp else 92.dp),
                                     shape = RoundedCornerShape(4.dp),
                                     targetSizePx = 192,
                                     borderColor = neo.border,
@@ -989,10 +1017,10 @@ private fun HomeCustomSectionShelf(
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("home_shelf_artists"),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(if (homeCust.compactMode) 6.dp else 8.dp)
             ) {
                 Text(
-                    text = "ARTISTS (${artists.size})",
+                    text = "${homeCust.getSectionTitle(section).uppercase()} (${artists.size})",
                     style = MaterialTheme.typography.labelLarge.copy(
                         fontWeight = FontWeight.ExtraBold,
                         letterSpacing = 0.9.sp
@@ -1003,10 +1031,10 @@ private fun HomeCustomSectionShelf(
                     items(artists, key = { it.first }) { (artistName, artistTracks) ->
                         NeoBrutalCard(
                             backgroundColor = neo.card,
-                            cornerRadius = neo.cornerRadius,
+                            cornerRadius = sectionCorner,
                             onClick = { viewModel.playTrackList(artistTracks, 0) }
                         ) {
-                            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
+                            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = if (homeCust.compactMode) 7.dp else 9.dp)) {
                                 Text(
                                     text = artistName,
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
@@ -1032,10 +1060,10 @@ private fun HomeCustomSectionShelf(
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("home_shelf_playlists"),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(if (homeCust.compactMode) 6.dp else 8.dp)
             ) {
                 Text(
-                    text = "PLAYLISTS (${playlists.size})",
+                    text = "${homeCust.getSectionTitle(section).uppercase()} (${playlists.size})",
                     style = MaterialTheme.typography.labelLarge.copy(
                         fontWeight = FontWeight.ExtraBold,
                         letterSpacing = 0.9.sp
@@ -1046,10 +1074,10 @@ private fun HomeCustomSectionShelf(
                     items(playlists, key = { it.id }) { pl ->
                         NeoBrutalCard(
                             backgroundColor = neo.card,
-                            cornerRadius = neo.cornerRadius,
+                            cornerRadius = sectionCorner,
                             onClick = { viewModel.selectPlaylist(pl) }
                         ) {
-                            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
+                            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = if (homeCust.compactMode) 7.dp else 9.dp)) {
                                 Text(
                                     text = pl.name,
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
@@ -1081,6 +1109,8 @@ private fun HomeTrackShelfRow(
     title: String,
     tracks: List<Track>,
     testTag: String,
+    cornerRadius: androidx.compose.ui.unit.Dp,
+    compactMode: Boolean,
     onPlay: (Int) -> Unit
 ) {
     val neo = MaterialTheme.neoBrutal
@@ -1088,7 +1118,7 @@ private fun HomeTrackShelfRow(
         modifier = Modifier
             .fillMaxWidth()
             .testTag(testTag),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(if (compactMode) 6.dp else 8.dp)
     ) {
         Text(
             text = "$title (${tracks.size})",
@@ -1101,18 +1131,18 @@ private fun HomeTrackShelfRow(
         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             itemsIndexed(tracks, key = { idx, t -> "${testTag}_${idx}_${t.id}" }) { idx, track ->
                 NeoBrutalCard(
-                    modifier = Modifier.width(126.dp),
+                    modifier = Modifier.width(if (compactMode) 114.dp else 126.dp),
                     backgroundColor = neo.card,
-                    cornerRadius = neo.cornerRadius,
+                    cornerRadius = cornerRadius,
                     onClick = { onPlay(idx) }
                 ) {
-                    Column(modifier = Modifier.padding(8.dp)) {
+                    Column(modifier = Modifier.padding(if (compactMode) 6.dp else 8.dp)) {
                         com.example.ui.components.SoniqArtworkImage(
                             model = track.coverUrl,
                             contentDescription = track.title,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(92.dp),
+                                .height(if (compactMode) 82.dp else 92.dp),
                             shape = RoundedCornerShape(4.dp),
                             targetSizePx = 192,
                             borderColor = neo.border,

@@ -76,8 +76,8 @@ class CustomizationSuiteTest {
     }
 
     @Test
-    fun all25AppThemePresets_resolveDistinctReadableColors() {
-        assertEquals(25, AppThemePreset.entries.size)
+    fun all35AppThemePresets_resolveDistinctReadableColors() {
+        assertEquals(35, AppThemePreset.entries.size)
         AppThemePreset.entries.forEach { preset ->
             val resolved = SoniqThemeEngine.resolveNeoBrutalColors(
                 themeConfig = CustomThemeConfig(appThemePreset = preset),
