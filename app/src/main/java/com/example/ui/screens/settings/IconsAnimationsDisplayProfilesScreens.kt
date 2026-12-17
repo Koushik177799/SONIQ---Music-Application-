@@ -957,19 +957,19 @@ fun ProfilesManagerScreen(
                                             renamingProfile = profile
                                             renameDraft = profile.name
                                         },
-                                        modifier = Modifier.size(36.dp)
+                                        modifier = Modifier.size(48.dp)
                                     ) {
                                         Icon(Icons.Default.Edit, contentDescription = "Rename Profile", tint = neo.iconPrimary, modifier = Modifier.size(18.dp))
                                     }
                                     IconButton(
                                         onClick = { viewModel.duplicateCustomizationProfile(profile.id) },
-                                        modifier = Modifier.size(36.dp)
+                                        modifier = Modifier.size(48.dp)
                                     ) {
                                         Icon(Icons.Default.ContentCopy, contentDescription = "Duplicate Profile", tint = neo.iconPrimary, modifier = Modifier.size(18.dp))
                                     }
                                     IconButton(
                                         onClick = { viewModel.deleteCustomizationProfile(profile.id) },
-                                        modifier = Modifier.size(36.dp)
+                                        modifier = Modifier.size(48.dp)
                                     ) {
                                         Icon(Icons.Default.Delete, contentDescription = "Delete Profile", tint = neo.buttonBg, modifier = Modifier.size(18.dp))
                                     }

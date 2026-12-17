@@ -82,6 +82,12 @@ fun DuplicateSongsScreen(
 
     val selectedTrackIds = remember { mutableStateMapOf<String, Boolean>() }
     var trackPendingDeleteConfirmation by remember { mutableStateOf<Track?>(null) }
+    var tracksPendingBatchDeleteConfirmation by remember { mutableStateOf<List<Track>>(emptyList()) }
+    val selectedTracks = remember(duplicateGroups, selectedTrackIds.toMap()) {
+        duplicateGroups.flatMap { it.tracks }
+            .filter { selectedTrackIds[it.id] == true }
+            .distinctBy { it.id }
+    }
 
     val systemDeleteLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult()
@@ -172,6 +178,54 @@ fun DuplicateSongsScreen(
             }
         }
 
+        if (selectedTracks.isNotEmpty()) {
+            LiquidGlassCard(
+                shape = RoundedCornerShape(5.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 6.dp)
+                    .testTag("duplicates_batch_action_bar")
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "${selectedTracks.size} selected",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        TextButton(onClick = { selectedTrackIds.clear() }) {
+                            Text("Clear", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                viewModel.removeDuplicatesFromLibrary(selectedTracks)
+                                selectedTrackIds.clear()
+                            },
+                            modifier = Modifier.weight(1f).testTag("batch_remove_duplicates_btn")
+                        ) {
+                            Text("Remove Selected", fontSize = 11.5.sp, maxLines = 1)
+                        }
+                        Button(
+                            onClick = { tracksPendingBatchDeleteConfirmation = selectedTracks },
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEF4444)),
+                            modifier = Modifier.weight(1f).testTag("batch_delete_duplicates_btn")
+                        ) {
+                            Text("Delete Files", fontSize = 11.5.sp, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
+                    }
+                }
+            }
+        }
+
         if (duplicateGroups.isEmpty()) {
             Box(
                 modifier = Modifier.fillMaxSize().padding(32.dp),
@@ -221,7 +275,10 @@ fun DuplicateSongsScreen(
                         onIgnoreMatch = { viewModel.ignoreDuplicateGroup(group) },
                         onKeepThisVersion = { track -> viewModel.keepDuplicateVersion(group, track) },
                         onMergeMetadata = { track -> viewModel.mergeDuplicateMetadata(group, track) },
-                        onRemoveFromLibrary = { track -> viewModel.removeDuplicateFromLibrary(track) },
+                        onRemoveFromLibrary = { track ->
+                            selectedTrackIds.remove(track.id)
+                            viewModel.removeDuplicateFromLibrary(track)
+                        },
                         onRequestDeleteFile = { track -> trackPendingDeleteConfirmation = track },
                         onPlayTrack = { track -> viewModel.playSingleTrack(track) }
                     )
@@ -268,6 +325,41 @@ fun DuplicateSongsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { trackPendingDeleteConfirmation = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    if (tracksPendingBatchDeleteConfirmation.isNotEmpty()) {
+        val batchTracks = tracksPendingBatchDeleteConfirmation
+        AlertDialog(
+            onDismissRequest = { tracksPendingBatchDeleteConfirmation = emptyList() },
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurface,
+            title = { Text("Delete ${batchTracks.size} Audio Files?", fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    text = "Permanently delete ${batchTracks.size} selected audio file(s) from your device storage?",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.requestDeleteAudioFiles(batchTracks)
+                        batchTracks.forEach { selectedTrackIds.remove(it.id) }
+                        tracksPendingBatchDeleteConfirmation = emptyList()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEF4444)),
+                    modifier = Modifier.testTag("confirm_batch_delete_duplicates_btn")
+                ) {
+                    Text("Delete All", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { tracksPendingBatchDeleteConfirmation = emptyList() }) {
                     Text("Cancel")
                 }
             }
@@ -485,7 +577,7 @@ private fun DuplicateGroupCard(
                         }
                         IconButton(
                             onClick = { onMergeMetadata(track) },
-                            modifier = Modifier.size(36.dp)
+                            modifier = Modifier.size(48.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.MergeType,
@@ -496,7 +588,7 @@ private fun DuplicateGroupCard(
                         }
                         IconButton(
                             onClick = { onRemoveFromLibrary(track) },
-                            modifier = Modifier.size(36.dp)
+                            modifier = Modifier.size(48.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.VisibilityOff,
@@ -507,7 +599,7 @@ private fun DuplicateGroupCard(
                         }
                         IconButton(
                             onClick = { onRequestDeleteFile(track) },
-                            modifier = Modifier.size(36.dp).testTag("delete_dup_${track.id}")
+                            modifier = Modifier.size(48.dp).testTag("delete_dup_${track.id}")
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Delete,

@@ -697,7 +697,7 @@ fun ThemeStudioScreen(
                                 showSaveDialog = true
                             },
                             backgroundColor = neo.buttonBg,
-                            size = 40.dp,
+                            size = 48.dp,
                             modifier = Modifier.testTag("theme_studio_add_saved_btn")
                         ) {
                             Icon(Icons.Default.Add, contentDescription = "Save Current Theme", tint = neo.onButtonBg)

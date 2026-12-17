@@ -602,15 +602,15 @@ fun SmartScannerSettingsScreen(
                             )
                             IconButton(
                                 onClick = { viewModel.rescanFolder(folderUri) },
-                                modifier = Modifier.size(32.dp)
+                                modifier = Modifier.size(48.dp)
                             ) {
-                                Icon(Icons.Default.Refresh, contentDescription = "Rescan folder", modifier = Modifier.size(16.dp))
+                                Icon(Icons.Default.Refresh, contentDescription = "Rescan folder", modifier = Modifier.size(18.dp))
                             }
                             IconButton(
                                 onClick = { viewModel.removeIncludedFolder(folderUri) },
-                                modifier = Modifier.size(32.dp)
+                                modifier = Modifier.size(48.dp)
                             ) {
-                                Icon(Icons.Default.Delete, contentDescription = "Remove folder", modifier = Modifier.size(16.dp))
+                                Icon(Icons.Default.Delete, contentDescription = "Remove folder", modifier = Modifier.size(18.dp))
                             }
                         }
                     }

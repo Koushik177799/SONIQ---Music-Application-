@@ -47,7 +47,8 @@ data class Track(
     val audioFingerprint: String = "",
     val mimeType: String = "",
     val isMusicFlag: Boolean = true,
-    val albumArtist: String = ""
+    val albumArtist: String = "",
+    val albumId: Long = -1L
 )
 
 @Immutable

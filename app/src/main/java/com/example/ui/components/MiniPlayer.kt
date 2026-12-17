@@ -31,6 +31,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -177,7 +178,7 @@ fun MiniPlayer(
                         IconButton(
                             onClick = { onToggleFavorite(track) },
                             modifier = Modifier
-                                .size(44.dp)
+                                .size(48.dp)
                                 .testTag("mini_player_favorite_btn")
                         ) {
                             Icon(
@@ -190,6 +191,7 @@ fun MiniPlayer(
 
                         NeoBrutalCard(
                             modifier = Modifier
+                                .minimumInteractiveComponentSize()
                                 .size(42.dp)
                                 .testTag("mini_player_play_pause_btn"),
                             backgroundColor = btnColor,
@@ -224,7 +226,7 @@ fun MiniPlayer(
                         IconButton(
                             onClick = onNextTrack,
                             modifier = Modifier
-                                .size(44.dp)
+                                .size(48.dp)
                                 .testTag("mini_player_next_btn")
                         ) {
                             Icon(

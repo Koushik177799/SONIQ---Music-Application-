@@ -59,13 +59,7 @@ sealed class FileDeleteResult {
 
 class MusicRepository(private val context: Context) {
 
-    private val db: AppDatabase = Room.databaseBuilder(
-        context.applicationContext,
-        AppDatabase::class.java,
-        "soniq_local_database.db"
-    )
-        .addMigrations(AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4)
-        .build()
+    private val db: AppDatabase = AppDatabase.getInstance(context)
 
     private val trackDao = db.trackDao()
     private val playlistDao = db.playlistDao()
@@ -632,15 +626,24 @@ class MusicRepository(private val context: Context) {
                         audioFingerprint = hashes.audioFingerprint,
                         mimeType = mime,
                         isMusicFlag = isMusic,
-                        albumArtist = rawAlbumArtist
+                        albumArtist = rawAlbumArtist,
+                        albumId = albumId
                     )
                 }
             }
         } catch (_: Exception) {}
 
-        // Also retain and evaluate existing SAF tracks so custom folders aren't wiped
+        // Also retain and evaluate existing SAF tracks so custom folders aren't wiped,
+        // while pruning SAF tracks whose document URIs are no longer readable on storage.
         val safTracks = existingTracksMap.values.filter { it.id.startsWith("saf_") }
         for (safTrack in safTracks) {
+            val isReadable = try {
+                context.contentResolver.openFileDescriptor(Uri.parse(safTrack.audioUrl), "r")?.use { true } ?: false
+            } catch (_: Exception) {
+                false
+            }
+            if (!isReadable) continue
+
             totalFilesScanned++
             val safCandidate = AudioScanCandidate(
                 id = safTrack.id,
@@ -672,6 +675,7 @@ class MusicRepository(private val context: Context) {
                     albumName = safTrack.album,
                     artistName = safTrack.artist,
                     albumArtist = safTrack.albumArtist,
+                    albumId = safTrack.albumId,
                     title = safTrack.title,
                     fileSizeBytes = safTrack.fileSizeBytes
                 )
@@ -686,6 +690,7 @@ class MusicRepository(private val context: Context) {
                         albumName = safTrack.album,
                         artistName = safTrack.artist,
                         albumArtist = safTrack.albumArtist,
+                        albumId = safTrack.albumId,
                         title = safTrack.title,
                         fileSizeBytes = safTrack.fileSizeBytes
                     )
@@ -844,17 +849,17 @@ class MusicRepository(private val context: Context) {
         }
     }
 
-    // Manual Folder Scanning via SAF
+    // Manual Recursive Folder Scanning via SAF
     suspend fun scanCustomFolder(
         folderUri: Uri,
         settings: SmartScannerSettings = settingsRepository.loadSettings().smartScannerSettings
     ): Int = withContext(Dispatchers.IO) {
         var addedCount = 0
         try {
-            val docUri = DocumentsContract.buildChildDocumentsUriUsingTree(
-                folderUri,
-                DocumentsContract.getTreeDocumentId(folderUri)
-            )
+            val rootDocId = DocumentsContract.getTreeDocumentId(folderUri)
+            val folderQueue = ArrayDeque<String>()
+            val visitedDocIds = HashSet<String>()
+            folderQueue.addLast(rootDocId)
 
             val projection = arrayOf(
                 DocumentsContract.Document.COLUMN_DOCUMENT_ID,
@@ -864,172 +869,200 @@ class MusicRepository(private val context: Context) {
             )
 
             val overridesMap = userAudioOverrideDao.getAllOverridesList().associateBy { it.trackId }
-            val cursor = context.contentResolver.query(docUri, projection, null, null, null)
             val tracksToInsert = mutableListOf<Track>()
+            val folderDisplayName = Uri.decode(rootDocId).substringAfterLast('/').substringAfterLast(':').ifBlank { "Selected Folder" }
 
-            cursor?.use {
-                val idCol = it.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
-                val nameCol = it.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
-                val mimeCol = it.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_MIME_TYPE)
-                val sizeCol = it.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_SIZE)
+            while (folderQueue.isNotEmpty() && visitedDocIds.size < 500) {
+                val currentFolderDocId = folderQueue.removeFirst()
+                if (!visitedDocIds.add(currentFolderDocId)) continue
 
-                while (it.moveToNext()) {
-                    val docId = it.getString(idCol)
-                    val name = it.getString(nameCol) ?: "Track"
-                    val mime = it.getString(mimeCol) ?: ""
-                    val size = it.getLong(sizeCol)
+                val docUri = DocumentsContract.buildChildDocumentsUriUsingTree(folderUri, currentFolderDocId)
+                val cursor = try {
+                    context.contentResolver.query(docUri, projection, null, null, null)
+                } catch (_: Exception) {
+                    null
+                }
 
-                    val isAudio = mime.startsWith("audio/") ||
-                        listOf(".mp3", ".flac", ".wav", ".m4a", ".aac", ".ogg", ".opus", ".wma")
-                            .any { ext -> name.endsWith(ext, ignoreCase = true) }
+                cursor?.use {
+                    val idCol = it.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                    val nameCol = it.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                    val mimeCol = it.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+                    val sizeCol = it.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
+                    if (idCol == -1) return@use
 
-                    if (isAudio) {
-                        val fileUri = DocumentsContract.buildDocumentUriUsingTree(folderUri, docId)
-                        val trackId = "saf_${docId.hashCode()}"
-                        val existing = trackDao.getTrackById(trackId)
-                        val format = resolveFormat(name, mime)
+                    while (it.moveToNext()) {
+                        val docId = it.getString(idCol) ?: continue
+                        val name = if (nameCol != -1) (it.getString(nameCol) ?: "Track") else "Track"
+                        val mime = if (mimeCol != -1) (it.getString(mimeCol) ?: "") else ""
+                        val size = if (sizeCol != -1) it.getLong(sizeCol) else 0L
 
-                        var title = name.substringBeforeLast(".")
-                        var artist = "Local Folder"
-                        var album = "Imported Audio"
-                        var duration = existing?.durationMs ?: 0L
-                        var bitrateKbps = existing?.bitrateKbps ?: if (format == "FLAC") 1024 else 320
-
-                        if (duration <= 0L) {
-                            val retriever = MediaMetadataRetriever()
-                            try {
-                                retriever.setDataSource(context, fileUri)
-                                title = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
-                                    ?.takeIf { t -> t.isNotBlank() } ?: title
-                                artist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
-                                    ?.takeIf { a -> a.isNotBlank() } ?: artist
-                                album = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)
-                                    ?.takeIf { al -> al.isNotBlank() } ?: album
-                                duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
-                                    ?.toLongOrNull() ?: 210_000L
-                                val br = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)
-                                    ?.toIntOrNull()
-                                if (br != null && br > 0) bitrateKbps = (br / 1000).coerceAtLeast(64)
-                            } catch (_: Exception) {
-                                if (duration <= 0L) duration = 210_000L
-                            } finally {
-                                try { retriever.release() } catch (_: Exception) {}
-                            }
-                        }
-
-                        val candidate = AudioScanCandidate(
-                            id = trackId,
-                            title = title,
-                            artist = artist,
-                            album = album,
-                            durationMs = duration,
-                            audioUrl = fileUri.toString(),
-                            filePath = fileUri.toString(),
-                            fileName = name,
-                            folderPath = folderUri.toString(),
-                            folderName = "Selected Folder",
-                            mimeType = mime,
-                            fileFormat = format,
-                            fileSizeBytes = size,
-                            bitrateKbps = bitrateKbps,
-                            isMusic = true,
-                            isFromSafIncludedFolder = true
-                        )
-
-                        val classification = SmartAudioClassifier.classify(candidate, settings, overridesMap)
-                        if (!classification.isIncluded) {
-                            excludedAudioDao.insertSingleExcludedAudio(
-                                ExcludedAudioEntity(
-                                    id = trackId,
-                                    title = title,
-                                    artist = artist,
-                                    album = album,
-                                    durationMs = duration,
-                                    audioUrl = fileUri.toString(),
-                                    localFilePath = fileUri.toString(),
-                                    folderPath = folderUri.toString(),
-                                    folderName = "Selected Folder",
-                                    fileFormat = format,
-                                    fileSizeBytes = size,
-                                    bitrateKbps = bitrateKbps,
-                                    sampleRateHz = if (format == "FLAC") 48000 else 44100,
-                                    bitDepth = if (format == "FLAC") 24 else 16,
-                                    categoryName = classification.category.name,
-                                    exclusionReason = classification.reason,
-                                    mediaStoreFlagsSummary = "SAF",
-                                    isAutoExcluded = true
-                                )
-                            )
+                        if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
+                            folderQueue.addLast(docId)
                             continue
                         }
 
-                        val reuseSafArtwork = existing != null && AlbumArtworkManager.isStoredArtworkValid(
-                            context = context,
-                            trackId = trackId,
-                            storedCoverUrl = existing.coverUrl,
-                            albumName = album,
-                            artistName = artist,
-                            title = title,
-                            fileSizeBytes = size
-                        )
-                        val artworkUri = if (reuseSafArtwork) {
-                            existing!!.coverUrl
-                        } else {
-                            AlbumArtworkManager.resolveArtwork(
+                        val isAudio = mime.startsWith("audio/") ||
+                            listOf(".mp3", ".flac", ".wav", ".m4a", ".aac", ".ogg", ".opus", ".wma")
+                                .any { ext -> name.endsWith(ext, ignoreCase = true) }
+
+                        if (isAudio) {
+                            val fileUri = DocumentsContract.buildDocumentUriUsingTree(folderUri, docId)
+                            val trackId = "saf_${docId.hashCode()}"
+                            val existing = trackDao.getTrackById(trackId)
+                            val format = resolveFormat(name, mime)
+
+                            var title = existing?.title?.takeIf { t -> t.isNotBlank() } ?: name.substringBeforeLast(".")
+                            var artist = existing?.artist?.takeIf { a -> a.isNotBlank() } ?: "Local Folder"
+                            var album = existing?.album?.takeIf { al -> al.isNotBlank() } ?: "Imported Audio"
+                            var albumArtist = existing?.albumArtist.orEmpty()
+                            var duration = existing?.durationMs ?: 0L
+                            var bitrateKbps = existing?.bitrateKbps ?: if (format == "FLAC") 1024 else 320
+
+                            val needsTagRead = existing == null || existing.durationMs <= 0L || existing.fileSizeBytes != size
+                            if (needsTagRead) {
+                                val retriever = MediaMetadataRetriever()
+                                try {
+                                    retriever.setDataSource(context, fileUri)
+                                    title = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
+                                        ?.takeIf { t -> t.isNotBlank() } ?: name.substringBeforeLast(".")
+                                    artist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
+                                        ?.takeIf { a -> a.isNotBlank() } ?: "Local Folder"
+                                    album = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)
+                                        ?.takeIf { al -> al.isNotBlank() } ?: "Imported Audio"
+                                    albumArtist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST)
+                                        ?.trim().orEmpty()
+                                    duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                                        ?.toLongOrNull() ?: 210_000L
+                                    val br = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)
+                                        ?.toIntOrNull()
+                                    if (br != null && br > 0) bitrateKbps = (br / 1000).coerceAtLeast(64)
+                                } catch (_: Exception) {
+                                    if (duration <= 0L) duration = 210_000L
+                                } finally {
+                                    try { retriever.release() } catch (_: Exception) {}
+                                }
+                            }
+
+                            val candidate = AudioScanCandidate(
+                                id = trackId,
+                                title = title,
+                                artist = artist,
+                                album = album,
+                                albumArtist = albumArtist,
+                                durationMs = duration,
+                                audioUrl = fileUri.toString(),
+                                filePath = fileUri.toString(),
+                                fileName = name,
+                                folderPath = folderUri.toString(),
+                                folderName = folderDisplayName,
+                                mimeType = mime,
+                                fileFormat = format,
+                                fileSizeBytes = size,
+                                bitrateKbps = bitrateKbps,
+                                isMusic = true,
+                                isFromSafIncludedFolder = true
+                            )
+
+                            val classification = SmartAudioClassifier.classify(candidate, settings, overridesMap)
+                            if (!classification.isIncluded) {
+                                excludedAudioDao.insertSingleExcludedAudio(
+                                    ExcludedAudioEntity(
+                                        id = trackId,
+                                        title = title,
+                                        artist = artist,
+                                        album = album,
+                                        durationMs = duration,
+                                        audioUrl = fileUri.toString(),
+                                        localFilePath = fileUri.toString(),
+                                        folderPath = folderUri.toString(),
+                                        folderName = folderDisplayName,
+                                        fileFormat = format,
+                                        fileSizeBytes = size,
+                                        bitrateKbps = bitrateKbps,
+                                        sampleRateHz = if (format == "FLAC") 48000 else 44100,
+                                        bitDepth = if (format == "FLAC") 24 else 16,
+                                        categoryName = classification.category.name,
+                                        exclusionReason = classification.reason,
+                                        mediaStoreFlagsSummary = "SAF",
+                                        isAutoExcluded = true
+                                    )
+                                )
+                                continue
+                            }
+
+                            val reuseSafArtwork = existing != null && AlbumArtworkManager.isStoredArtworkValid(
                                 context = context,
                                 trackId = trackId,
-                                audioUri = fileUri,
-                                filePath = null,
+                                storedCoverUrl = existing.coverUrl,
                                 albumName = album,
                                 artistName = artist,
+                                albumArtist = albumArtist,
                                 title = title,
                                 fileSizeBytes = size
                             )
+                            val artworkUri = if (reuseSafArtwork) {
+                                existing!!.coverUrl
+                            } else {
+                                AlbumArtworkManager.resolveArtwork(
+                                    context = context,
+                                    trackId = trackId,
+                                    audioUri = fileUri,
+                                    filePath = null,
+                                    albumName = album,
+                                    artistName = artist,
+                                    albumArtist = albumArtist,
+                                    title = title,
+                                    fileSizeBytes = size
+                                )
+                            }
+
+                            val hashes = if (existing != null && existing.fileSizeBytes == size && existing.fileChecksum.isNotBlank()) {
+                                DuplicateDetectionEngine.FileHashes(existing.fileChecksum, existing.audioFingerprint)
+                            } else {
+                                DuplicateDetectionEngine.computeHashes(context, fileUri, null)
+                            }
+
+                            val sampleRate = if (format == "FLAC") 48000 else 44100
+                            val bitDepth = if (format == "FLAC") 24 else 16
+
+                            tracksToInsert += Track(
+                                id = trackId,
+                                title = title,
+                                artist = artist,
+                                album = album,
+                                durationMs = duration,
+                                audioUrl = fileUri.toString(),
+                                coverUrl = artworkUri,
+                                qualityBadge = buildQualityBadge(format, bitrateKbps, sampleRate, bitDepth),
+                                genre = "Custom Folder",
+                                lyrics = existing?.lyrics ?: "",
+                                isFavorite = existing?.isFavorite ?: false,
+                                isDownloaded = true,
+                                localFilePath = fileUri.toString(),
+                                bitrateKbps = bitrateKbps,
+                                fileFormat = format,
+                                fileSizeBytes = size,
+                                sampleRateHz = sampleRate,
+                                bitDepth = bitDepth,
+                                playCount = existing?.playCount ?: 0,
+                                dateAdded = existing?.dateAdded ?: System.currentTimeMillis(),
+                                folderPath = folderUri.toString(),
+                                folderName = folderDisplayName,
+                                fileChecksum = hashes.fileChecksum,
+                                audioFingerprint = hashes.audioFingerprint,
+                                mimeType = mime,
+                                isMusicFlag = true,
+                                albumArtist = albumArtist
+                            )
                         }
-
-                        val hashes = if (existing != null && existing.fileChecksum.isNotBlank()) {
-                            DuplicateDetectionEngine.FileHashes(existing.fileChecksum, existing.audioFingerprint)
-                        } else {
-                            DuplicateDetectionEngine.computeHashes(context, fileUri, null)
-                        }
-
-                        val sampleRate = if (format == "FLAC") 48000 else 44100
-                        val bitDepth = if (format == "FLAC") 24 else 16
-
-                        tracksToInsert += Track(
-                            id = trackId,
-                            title = title,
-                            artist = artist,
-                            album = album,
-                            durationMs = duration,
-                            audioUrl = fileUri.toString(),
-                            coverUrl = artworkUri,
-                            qualityBadge = buildQualityBadge(format, bitrateKbps, sampleRate, bitDepth),
-                            genre = "Custom Folder",
-                            lyrics = existing?.lyrics ?: "",
-                            isFavorite = existing?.isFavorite ?: false,
-                            isDownloaded = true,
-                            localFilePath = fileUri.toString(),
-                            bitrateKbps = bitrateKbps,
-                            fileFormat = format,
-                            fileSizeBytes = size,
-                            sampleRateHz = sampleRate,
-                            bitDepth = bitDepth,
-                            playCount = existing?.playCount ?: 0,
-                            dateAdded = existing?.dateAdded ?: System.currentTimeMillis(),
-                            folderPath = folderUri.toString(),
-                            folderName = "Selected Folder",
-                            fileChecksum = hashes.fileChecksum,
-                            audioFingerprint = hashes.audioFingerprint,
-                            mimeType = mime,
-                            isMusicFlag = true
-                        )
                     }
                 }
             }
 
             if (tracksToInsert.isNotEmpty()) {
-                trackDao.insertTracks(tracksToInsert)
+                tracksToInsert.chunked(250).forEach { batch ->
+                    trackDao.insertTracks(batch)
+                }
                 addedCount = tracksToInsert.size
             }
         } catch (_: Exception) {}
@@ -1247,8 +1280,12 @@ class MusicRepository(private val context: Context) {
 
     suspend fun updateTrackArtwork(trackId: String, imageUri: Uri): String = withContext(Dispatchers.IO) {
         val savedPath = AlbumArtworkManager.saveCustomTrackArtwork(context, trackId, imageUri)
-        trackDao.updateTrackCoverUrl(trackId, savedPath)
-        savedPath
+        if (!savedPath.isNullOrBlank()) {
+            trackDao.updateTrackCoverUrl(trackId, savedPath)
+            savedPath
+        } else {
+            ""
+        }
     }
 
     suspend fun updateAlbumArtwork(album: String, artist: String?, imageUri: Uri): String = withContext(Dispatchers.IO) {
@@ -1283,6 +1320,7 @@ class MusicRepository(private val context: Context) {
                 albumName = targetTrack.album,
                 artistName = targetTrack.artist,
                 albumArtist = targetTrack.albumArtist,
+                albumId = targetTrack.albumId,
                 title = targetTrack.title,
                 fileSizeBytes = targetTrack.fileSizeBytes
             )
@@ -1305,6 +1343,7 @@ class MusicRepository(private val context: Context) {
                     albumName = other.album,
                     artistName = other.artist,
                     albumArtist = other.albumArtist,
+                    albumId = other.albumId,
                     title = other.title,
                     fileSizeBytes = other.fileSizeBytes
                 )
@@ -1312,6 +1351,29 @@ class MusicRepository(private val context: Context) {
             }
         }
         restoredTrackCover
+    }
+
+    /**
+     * Repairs any tracks whose artwork cache files were removed by OS storage cleaners.
+     */
+    suspend fun healMissingCachedArtwork(): Int = withContext(Dispatchers.IO) {
+        var healedCount = 0
+        try {
+            val tracks = trackDao.getAllTracksList()
+            for (track in tracks) {
+                if (track.coverUrl.isNotBlank() &&
+                    AlbumArtworkManager.isArtworkCacheUri(track.coverUrl) &&
+                    !AlbumArtworkManager.isArtworkUriAccessible(track.coverUrl, context)
+                ) {
+                    val repaired = AlbumArtworkManager.rehydrateTrackArtwork(context, track)
+                    if (repaired != track.coverUrl) {
+                        trackDao.updateTrackCoverUrl(track.id, repaired)
+                        healedCount++
+                    }
+                }
+            }
+        } catch (_: Exception) {}
+        healedCount
     }
 
     suspend fun clearAndRescanLibrary(

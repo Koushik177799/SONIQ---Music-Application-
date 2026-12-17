@@ -281,7 +281,11 @@ data class PlayerSettings(
     val savedProfiles: List<CustomizationProfile> = emptyList(),
     val showPlaybackNotifications: Boolean = true,
     val showLockScreenControls: Boolean = true,
-    val showNotificationArtwork: Boolean = true
+    val showNotificationArtwork: Boolean = true,
+    val isEqEnabled: Boolean = true,
+    val eqBandGains: List<Float> = List(10) { 0f },
+    val activePresetName: String = "Flat",
+    val isVirtualSurroundEnabled: Boolean = true
 )
 
 @Immutable

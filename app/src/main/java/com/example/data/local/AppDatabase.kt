@@ -1,11 +1,13 @@
 package com.example.data.local
 
+import android.content.Context
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Update
 import androidx.room.migration.Migration
@@ -84,6 +86,9 @@ interface TrackDao {
 
     @Query("SELECT * FROM tracks WHERE album = :album")
     suspend fun getTracksByAlbum(album: String): List<Track>
+
+    @Query("SELECT * FROM tracks WHERE coverUrl = :coverUrl")
+    suspend fun getTracksByCoverUrl(coverUrl: String): List<Track>
 
     @Query("UPDATE tracks SET title = :title, artist = :artist, album = :album, genre = :genre, releaseYear = :year, coverUrl = :coverUrl WHERE id = :trackId")
     suspend fun updateTrackMetadata(
@@ -225,7 +230,7 @@ interface ScanHistoryDao {
         IgnoredDuplicateGroupEntity::class,
         ScanHistoryEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -336,6 +341,28 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_listening_history_trackId` ON `listening_history` (`trackId`)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_excluded_audio_dateDetected` ON `excluded_audio` (`dateDetected`)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_excluded_audio_categoryName` ON `excluded_audio` (`categoryName`)")
+            }
+        }
+
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE tracks ADD COLUMN albumId INTEGER NOT NULL DEFAULT -1")
+            }
+        }
+
+        @Volatile
+        private var INSTANCE: AppDatabase? = null
+
+        fun getInstance(context: Context): AppDatabase {
+            return INSTANCE ?: synchronized(this) {
+                INSTANCE ?: Room.databaseBuilder(
+                    context.applicationContext,
+                    AppDatabase::class.java,
+                    "soniq_local_database.db"
+                )
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .build()
+                    .also { INSTANCE = it }
             }
         }
     }

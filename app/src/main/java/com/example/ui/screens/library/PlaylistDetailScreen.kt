@@ -13,13 +13,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.Add
@@ -77,20 +81,26 @@ fun PlaylistDetailScreen(
     BackHandler { onBack() }
 
     val neo = MaterialTheme.neoBrutal
+    val allPlaylists by viewModel.playlists.collectAsStateWithLifecycle()
+    val livePlaylist = remember(allPlaylists, playlist) {
+        allPlaylists.firstOrNull { it.id == playlist.id } ?: playlist
+    }
     val trackById by viewModel.trackByIdMap.collectAsStateWithLifecycle()
-    val playlistTracks: List<Track> = remember(trackById, playlist.trackIdsJson) {
-        val trackIds = viewModel.repository.parseTrackIds(playlist.trackIdsJson)
+    val playlistTracks: List<Track> = remember(trackById, livePlaylist.trackIdsJson) {
+        val trackIds = viewModel.repository.parseTrackIds(livePlaylist.trackIdsJson)
         if (trackIds.isEmpty() || trackById.isEmpty()) emptyList()
         else trackIds.mapNotNull { trackById[it] }
     }
 
     var showExportDialog by remember { mutableStateOf(false) }
     var exportJsonContent by remember { mutableStateOf("") }
+    var exportCopied by remember { mutableStateOf(false) }
     var editingArtworkTrack by remember { mutableStateOf<Track?>(null) }
     var addToPlaylistTrack by remember { mutableStateOf<Track?>(null) }
     var showRenameDialog by remember { mutableStateOf(false) }
-    var renamePlaylistInput by remember { mutableStateOf(playlist.name) }
+    var renamePlaylistInput by remember { mutableStateOf(livePlaylist.name) }
     var showAddSongsDialog by remember { mutableStateOf(false) }
+    val clipboardManager = androidx.compose.ui.platform.LocalClipboardManager.current
 
     Column(
         modifier = modifier
@@ -120,14 +130,14 @@ fun PlaylistDetailScreen(
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (!playlist.isSmart) {
+                if (!livePlaylist.isSmart) {
                     NeoBrutalIconButton(
                         onClick = {
-                            renamePlaylistInput = playlist.name
+                            renamePlaylistInput = livePlaylist.name
                             showRenameDialog = true
                         },
                         backgroundColor = neo.yellow,
-                        size = 44.dp,
+                        size = 48.dp,
                         modifier = Modifier.testTag("rename_playlist_btn")
                     ) {
                         Icon(
@@ -141,11 +151,12 @@ fun PlaylistDetailScreen(
 
                 NeoBrutalIconButton(
                     onClick = {
-                        exportJsonContent = viewModel.exportPlaylistJson(playlist)
+                        exportJsonContent = viewModel.exportPlaylistJson(livePlaylist)
+                        exportCopied = false
                         showExportDialog = true
                     },
                     backgroundColor = neo.card,
-                    size = 44.dp,
+                    size = 48.dp,
                     modifier = Modifier.testTag("export_playlist_btn")
                 ) {
                     Icon(
@@ -156,14 +167,14 @@ fun PlaylistDetailScreen(
                     )
                 }
 
-                if (!playlist.isSmart) {
+                if (!livePlaylist.isSmart) {
                     NeoBrutalIconButton(
                         onClick = {
-                            viewModel.deletePlaylist(playlist.id)
+                            viewModel.deletePlaylist(livePlaylist.id)
                             onBack()
                         },
                         backgroundColor = neo.pink,
-                        size = 44.dp,
+                        size = 48.dp,
                         modifier = Modifier.testTag("delete_playlist_btn")
                     ) {
                         Icon(
@@ -186,8 +197,8 @@ fun PlaylistDetailScreen(
                 modifier = Modifier.padding(14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val cover = playlist.coverUrl.ifBlank {
-                    playlistTracks.firstOrNull()?.coverUrl ?: ""
+                val cover = livePlaylist.coverUrl.ifBlank {
+                    playlistTracks.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl ?: ""
                 }
                 Box(
                     modifier = Modifier
@@ -197,7 +208,7 @@ fun PlaylistDetailScreen(
                 ) {
                     SoniqArtworkImage(
                         model = cover,
-                        contentDescription = playlist.name,
+                        contentDescription = livePlaylist.name,
                         shape = RoundedCornerShape(4.dp),
                         modifier = Modifier.fillMaxSize(),
                         iconSize = 34.dp
@@ -208,7 +219,7 @@ fun PlaylistDetailScreen(
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = playlist.name,
+                        text = livePlaylist.name,
                         style = MaterialTheme.typography.titleLarge.copy(
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 20.sp
@@ -219,7 +230,7 @@ fun PlaylistDetailScreen(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = playlist.description.ifBlank { "Offline SONIQ Playlist" },
+                        text = livePlaylist.description.ifBlank { "Offline SONIQ Playlist" },
                         style = MaterialTheme.typography.bodySmall,
                         color = neo.textSecondary,
                         maxLines = 2,
@@ -296,7 +307,7 @@ fun PlaylistDetailScreen(
                 }
             }
 
-            if (!playlist.isSmart) {
+            if (!livePlaylist.isSmart) {
                 NeoBrutalCard(
                     modifier = Modifier
                         .weight(1f)
@@ -351,7 +362,7 @@ fun PlaylistDetailScreen(
                 }
             }
         } else {
-            val playlistRowActions = remember(viewModel, playlist.id, playlist.isSmart, playlistTracks) {
+            val playlistRowActions = remember(viewModel, livePlaylist.id, livePlaylist.isSmart, playlistTracks) {
                 TrackRowActions(
                     onPlayTrack = { _, idx -> viewModel.playTrackList(playlistTracks, idx) },
                     onToggleFavorite = { viewModel.toggleFavorite(it) },
@@ -361,14 +372,14 @@ fun PlaylistDetailScreen(
                     onDownload = { viewModel.downloadTrack(it) },
                     onRemoveDownload = { viewModel.removeDownload(it.id) },
                     onEditArtwork = { editingArtworkTrack = it },
-                    onMoveUp = if (!playlist.isSmart) {
-                        { idx -> if (idx > 0) viewModel.reorderPlaylistTracks(playlist.id, idx, idx - 1) }
+                    onMoveUp = if (!livePlaylist.isSmart) {
+                        { idx -> if (idx > 0) viewModel.reorderPlaylistTracks(livePlaylist.id, idx, idx - 1) }
                     } else null,
-                    onMoveDown = if (!playlist.isSmart) {
-                        { idx -> if (idx < playlistTracks.lastIndex) viewModel.reorderPlaylistTracks(playlist.id, idx, idx + 1) }
+                    onMoveDown = if (!livePlaylist.isSmart) {
+                        { idx -> if (idx < playlistTracks.lastIndex) viewModel.reorderPlaylistTracks(livePlaylist.id, idx, idx + 1) }
                     } else null,
-                    onHideTrack = if (!playlist.isSmart) {
-                        { t -> viewModel.removeTrackFromPlaylist(playlist.id, t.id) }
+                    onHideTrack = if (!livePlaylist.isSmart) {
+                        { t -> viewModel.removeTrackFromPlaylist(livePlaylist.id, t.id) }
                     } else null,
                     hideTrackLabel = "Remove from Playlist"
                 )
@@ -442,21 +453,41 @@ fun PlaylistDetailScreen(
                         color = neo.textSecondary
                     )
                     Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = exportJsonContent,
-                        onValueChange = {},
-                        readOnly = true,
-                        maxLines = 8,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 80.dp, max = 200.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(neo.background)
+                            .border(1.5.dp, neo.border, RoundedCornerShape(4.dp))
+                            .verticalScroll(rememberScrollState())
+                            .padding(10.dp)
+                    ) {
+                        SelectionContainer {
+                            Text(
+                                text = exportJsonContent,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = neo.textPrimary
+                            )
+                        }
+                    }
                 }
             },
             confirmButton = {
                 Button(
-                    onClick = { showExportDialog = false },
-                    colors = ButtonDefaults.buttonColors(containerColor = neo.yellow, contentColor = neo.onYellow)
+                    onClick = {
+                        clipboardManager.setText(androidx.compose.ui.text.AnnotatedString(exportJsonContent))
+                        exportCopied = true
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = neo.yellow, contentColor = neo.onYellow),
+                    modifier = Modifier.testTag("copy_export_json_btn")
                 ) {
-                    Text("Done", fontWeight = FontWeight.Bold)
+                    Text(if (exportCopied) "Copied!" else "Copy JSON", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showExportDialog = false }) {
+                    Text("Done", color = neo.textPrimary, fontWeight = FontWeight.Bold)
                 }
             }
         )
@@ -489,7 +520,7 @@ fun PlaylistDetailScreen(
                     onClick = {
                         val trimmed = renamePlaylistInput.trim()
                         if (trimmed.isNotEmpty()) {
-                            viewModel.renamePlaylist(playlist.id, trimmed)
+                            viewModel.renamePlaylist(livePlaylist.id, trimmed)
                         }
                         showRenameDialog = false
                     },
@@ -543,7 +574,7 @@ fun PlaylistDetailScreen(
                                 cornerRadius = 12.dp,
                                 shadowOffsetX = 2.dp,
                                 shadowOffsetY = 3.dp,
-                                onClick = { viewModel.addTrackToPlaylist(playlist.id, track.id) }
+                                onClick = { viewModel.addTrackToPlaylist(livePlaylist.id, track.id) }
                             ) {
                                 Row(
                                     modifier = Modifier

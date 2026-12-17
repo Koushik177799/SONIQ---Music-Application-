@@ -181,7 +181,7 @@ fun SearchScreen(
                         if (searchQuery.isNotEmpty()) {
                             IconButton(
                                 onClick = { viewModel.updateSearchQuery("") },
-                                modifier = Modifier.size(36.dp)
+                                modifier = Modifier.size(48.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Clear,
@@ -314,7 +314,17 @@ fun SearchScreen(
                         modifier = Modifier.fillMaxWidth(),
                         cornerRadius = 5.dp,
                         onClick = {
-                            val tracks = viewModel.allTracks.value.filter { it.album == album.title }
+                            val cleanAlbum = album.title.ifBlank { "Local Audio" }
+                            val isGeneric = com.example.data.audio.AlbumArtworkManager.isGenericAlbum(cleanAlbum)
+                            val tracks = viewModel.allTracks.value.filter { track ->
+                                val trackAlbum = track.album.ifBlank { "Local Audio" }
+                                if (isGeneric) {
+                                    trackAlbum == cleanAlbum
+                                } else {
+                                    val resolvedArtist = track.albumArtist.ifBlank { track.artist.ifBlank { "Unknown Artist" } }
+                                    trackAlbum == cleanAlbum && resolvedArtist.equals(album.artist, ignoreCase = true)
+                                }
+                            }
                             if (tracks.isNotEmpty()) viewModel.playTrackList(tracks)
                         }
                     ) {

@@ -4,11 +4,16 @@ import android.content.ContentUris
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import android.util.Size
+import coil.imageLoader
+import coil.memory.MemoryCache
+import com.example.data.model.Track
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -22,7 +27,7 @@ import java.util.concurrent.ConcurrentHashMap
  *
  * Strictly offline (zero online searches). Resolves authentic artwork using deterministic
  * metadata matching & deduplicated local caching in strict priority order:
- * 1. User-customized track artwork
+ * 1. User-customized track artwork (versioned files in filesDir for instant cache-busting)
  * 2. User-customized album artwork (verified album + artist, never generic placeholders)
  * 3. Validated cached artwork (invalidated automatically if file size or metadata changes)
  * 4. Embedded audio metadata artwork (MP3, FLAC, WAV, AAC, M4A, OGG, OPUS)
@@ -36,6 +41,8 @@ object AlbumArtworkManager {
     private const val PREFS_NAME = "soniq_artwork_engine_prefs"
     private const val KEY_TRACK_INDEX_PREFIX = "track_idx_"
     private const val KEY_ALBUM_INDEX_PREFIX = "album_idx_"
+    private const val KEY_CUSTOM_TRACK_PATH_PREFIX = "custom_track_path_"
+    private const val KEY_CUSTOM_ALBUM_PATH_PREFIX = "custom_album_path_"
 
     private const val MAX_CACHE_DIMENSION = 512
     private const val MAX_CUSTOM_DIMENSION = 1024
@@ -111,8 +118,8 @@ object AlbumArtworkManager {
         )
 
         // 1. User-customized individual track artwork (highest priority)
-        val customTrackFile = getCustomTrackFile(context, cleanTrackId)
-        if (customTrackFile.exists() && customTrackFile.length() > 0L) {
+        val customTrackFile = resolveExistingCustomTrackFile(context, cleanTrackId)
+        if (customTrackFile != null) {
             val uriStr = Uri.fromFile(customTrackFile).toString()
             saveTrackIndex(context, cleanTrackId, signature, uriStr)
             return uriStr
@@ -120,34 +127,30 @@ object AlbumArtworkManager {
 
         // 2. User-customized album artwork (ONLY if album + artist are non-generic)
         if (verifiedAlbumKey != null) {
-            val customAlbumFile = getCustomAlbumFile(context, verifiedAlbumKey)
-            if (customAlbumFile.exists() && customAlbumFile.length() > 0L) {
+            val customAlbumFile = resolveExistingCustomAlbumFile(context, verifiedAlbumKey)
+            if (customAlbumFile != null) {
                 val uriStr = Uri.fromFile(customAlbumFile).toString()
                 saveTrackIndex(context, cleanTrackId, signature, uriStr)
                 return uriStr
             }
         }
 
-        // 3. Validated cached artwork (re-checks metadata signature & disk existence)
+        // 3. Validated cached artwork (never short-circuit on empty string so folder/album art can recover)
         val memEntry = memoryTrackCache[cleanTrackId]
-        if (memEntry != null && memEntry.first == signature) {
-            if (memEntry.second.isEmpty() || isArtworkUriAccessible(memEntry.second, context)) {
+        if (memEntry != null && memEntry.first == signature && memEntry.second.isNotBlank()) {
+            if (isArtworkUriAccessible(memEntry.second, context)) {
                 return memEntry.second
+            } else {
+                memoryTrackCache.remove(cleanTrackId)
             }
         }
 
         val persistedEntry = loadTrackIndex(context, cleanTrackId)
-        if (persistedEntry != null && persistedEntry.first == signature) {
-            if (persistedEntry.second.isNotBlank() && isArtworkUriAccessible(persistedEntry.second, context)) {
+        if (persistedEntry != null && persistedEntry.first == signature && persistedEntry.second.isNotBlank()) {
+            if (isArtworkUriAccessible(persistedEntry.second, context)) {
                 putMemoryTrack(cleanTrackId, persistedEntry)
                 return persistedEntry.second
             }
-        }
-
-        // Backward check for legacy cached file only if metadata matches or filePath valid
-        val legacyCachedFile = getLegacyCachedFile(context, cleanTrackId)
-        if (persistedEntry == null && legacyCachedFile.exists() && legacyCachedFile.length() > 0L) {
-            // Re-validate or keep only if metadata extract yields nothing; prefer fresh extract below
         }
 
         // 4. Embedded artwork inside audio file (MP3, FLAC, WAV, AAC, M4A, OGG, OPUS)
@@ -195,8 +198,9 @@ object AlbumArtworkManager {
             }
         }
 
-        // 8. Clean fallback: empty string (renders clean default music icon, never random cover)
-        saveTrackIndex(context, cleanTrackId, signature, "")
+        // 8. Clean fallback: empty string (renders clean default music icon, never poisoned permanently)
+        clearTrackIndex(context, cleanTrackId)
+        memoryTrackCache.remove(cleanTrackId)
         return ""
     }
 
@@ -215,25 +219,26 @@ object AlbumArtworkManager {
         fileSizeBytes: Long = 0L
     ): Boolean {
         val cleanTrackId = sanitizeId(trackId)
-        val customTrack = getCustomTrackFile(context, cleanTrackId)
-        if (customTrack.exists() && customTrack.length() > 0L) {
+        val customTrack = resolveExistingCustomTrackFile(context, cleanTrackId)
+        if (customTrack != null) {
             return storedCoverUrl == Uri.fromFile(customTrack).toString()
         }
 
         val effectiveArtist = albumArtist?.trim().takeIf { !it.isNullOrBlank() } ?: artistName
         val verifiedAlbumKey = createVerifiedAlbumKey(albumName, effectiveArtist)
         if (verifiedAlbumKey != null) {
-            val customAlbum = getCustomAlbumFile(context, verifiedAlbumKey)
-            if (customAlbum.exists() && customAlbum.length() > 0L) {
+            val customAlbum = resolveExistingCustomAlbumFile(context, verifiedAlbumKey)
+            if (customAlbum != null) {
                 return storedCoverUrl == Uri.fromFile(customAlbum).toString()
             }
         }
 
         if (storedCoverUrl.isNullOrBlank()) {
-            // If signature is already known and recorded as "", no need to keep rescanning every time
+            // Re-evaluate blank artwork whenever metadata indicates possible artwork (or album art shared later),
+            // instead of poisoning empty artwork permanently.
             val sig = buildMetadataSignature(fileSizeBytes, albumId, albumName, effectiveArtist, title)
             val idx = loadTrackIndex(context, cleanTrackId)
-            return idx != null && idx.first == sig && idx.second.isEmpty()
+            return idx != null && idx.first == sig && idx.second.isNotBlank() && isArtworkUriAccessible(idx.second, context)
         }
 
         if (!isArtworkUriAccessible(storedCoverUrl, context)) return false
@@ -241,6 +246,34 @@ object AlbumArtworkManager {
         val expectedSig = buildMetadataSignature(fileSizeBytes, albumId, albumName, effectiveArtist, title)
         val idx = loadTrackIndex(context, cleanTrackId)
         return idx != null && idx.first == expectedSig && idx.second == storedCoverUrl
+    }
+
+    /**
+     * Self-healing helper used when cacheDir/artwork_cache has been wiped by Android or the user.
+     * Re-extracts authentic artwork off the main thread for the given track.
+     */
+    fun rehydrateTrackArtwork(context: Context, track: Track): String {
+        val cleanTrackId = sanitizeId(track.id)
+        memoryTrackCache.remove(cleanTrackId)
+        clearTrackIndex(context, cleanTrackId)
+        val audioUri = runCatching { Uri.parse(track.audioUrl) }.getOrNull()
+        return resolveArtwork(
+            context = context,
+            trackId = track.id,
+            audioUri = audioUri,
+            filePath = track.localFilePath,
+            albumName = track.album,
+            artistName = track.artist,
+            albumArtist = track.albumArtist,
+            albumId = track.albumId,
+            title = track.title,
+            fileSizeBytes = track.fileSizeBytes
+        )
+    }
+
+    fun isArtworkCacheUri(artworkUri: String?): Boolean {
+        if (artworkUri.isNullOrBlank()) return false
+        return artworkUri.contains("/artwork_cache/") || artworkUri.contains("\\artwork_cache\\")
     }
 
     private fun extractAndCacheEmbeddedArtwork(
@@ -296,15 +329,12 @@ object AlbumArtworkManager {
             } catch (_: Throwable) {}
         }
 
-        // Legacy / Universal MediaStore albumart URI fallback
+        // Legacy / Universal MediaStore albumart URI fallback (bounded stream decode)
         return try {
             val legacyAlbumArtUri = Uri.parse("content://media/external/audio/albumart/$albumId")
-            val bytes = context.contentResolver.openInputStream(legacyAlbumArtUri)?.use { it.readBytes() }
-            if (bytes != null && bytes.isNotEmpty()) {
-                val bitmap = decodeSampledBitmapFromBytes(bytes, MAX_CACHE_DIMENSION)
-                if (bitmap != null) {
-                    return persistDeduplicatedBitmap(context, bitmap)
-                }
+            val bitmap = decodeSampledBitmapFromContentUri(context, legacyAlbumArtUri, MAX_CACHE_DIMENSION)
+            if (bitmap != null) {
+                return persistDeduplicatedBitmap(context, bitmap)
             }
             null
         } catch (_: Throwable) {
@@ -378,13 +408,24 @@ object AlbumArtworkManager {
 
     /**
      * Saves user-picked image as permanent custom artwork for an individual track.
+     * Uses versioned filenames + EXIF rotation + bounded sampling, returning null if decode fails.
      */
-    fun saveCustomTrackArtwork(context: Context, trackId: String, sourceUri: Uri): String {
+    fun saveCustomTrackArtwork(context: Context, trackId: String, sourceUri: Uri): String? {
         val cleanId = sanitizeId(trackId)
-        val targetFile = getCustomTrackFile(context, cleanId)
-        copyImageUriToFile(context, sourceUri, targetFile, MAX_CUSTOM_DIMENSION)
+        val previousFile = resolveExistingCustomTrackFile(context, cleanId)
+        val versionedFile = File(
+            getCustomArtworkDir(context),
+            "track_${cleanId}_${System.currentTimeMillis()}.jpg"
+        )
+        if (!copyImageUriToFile(context, sourceUri, versionedFile, MAX_CUSTOM_DIMENSION)) {
+            if (versionedFile.exists()) versionedFile.delete()
+            return null
+        }
 
-        val resultUri = Uri.fromFile(targetFile).toString()
+        val resultUri = Uri.fromFile(versionedFile).toString()
+        saveCustomFilePathPref(context, KEY_CUSTOM_TRACK_PATH_PREFIX + cleanId, versionedFile.absolutePath)
+        cleanupOldCustomFiles(getCustomArtworkDir(context), "track_${cleanId}", versionedFile.name)
+        previousFile?.let { evictCoilCachesForUri(context, Uri.fromFile(it).toString()) }
         memoryTrackCache.remove(cleanId)
         clearTrackIndex(context, cleanId)
         return resultUri
@@ -396,10 +437,20 @@ object AlbumArtworkManager {
      */
     fun saveCustomAlbumArtwork(context: Context, albumName: String?, artistName: String?, sourceUri: Uri): String? {
         val verifiedAlbumKey = createVerifiedAlbumKey(albumName, artistName) ?: return null
-        val targetFile = getCustomAlbumFile(context, verifiedAlbumKey)
-        copyImageUriToFile(context, sourceUri, targetFile, MAX_CUSTOM_DIMENSION)
+        val previousFile = resolveExistingCustomAlbumFile(context, verifiedAlbumKey)
+        val versionedFile = File(
+            getCustomArtworkDir(context),
+            "album_${verifiedAlbumKey}_${System.currentTimeMillis()}.jpg"
+        )
+        if (!copyImageUriToFile(context, sourceUri, versionedFile, MAX_CUSTOM_DIMENSION)) {
+            if (versionedFile.exists()) versionedFile.delete()
+            return null
+        }
 
-        val resultUri = Uri.fromFile(targetFile).toString()
+        val resultUri = Uri.fromFile(versionedFile).toString()
+        saveCustomFilePathPref(context, KEY_CUSTOM_ALBUM_PATH_PREFIX + verifiedAlbumKey, versionedFile.absolutePath)
+        cleanupOldCustomFiles(getCustomArtworkDir(context), "album_${verifiedAlbumKey}", versionedFile.name)
+        previousFile?.let { evictCoilCachesForUri(context, Uri.fromFile(it).toString()) }
         putMemoryAlbum(verifiedAlbumKey, resultUri)
         saveVerifiedAlbumArtwork(context, verifiedAlbumKey, resultUri)
         memoryTrackCache.clear()
@@ -411,10 +462,12 @@ object AlbumArtworkManager {
      */
     fun removeCustomTrackArtwork(context: Context, trackId: String) {
         val cleanId = sanitizeId(trackId)
-        val targetFile = getCustomTrackFile(context, cleanId)
-        if (targetFile.exists()) {
-            targetFile.delete()
+        resolveExistingCustomTrackFile(context, cleanId)?.let { file ->
+            evictCoilCachesForUri(context, Uri.fromFile(file).toString())
+            file.delete()
         }
+        cleanupOldCustomFiles(getCustomArtworkDir(context), "track_${cleanId}", keepFileName = null)
+        clearCustomFilePathPref(context, KEY_CUSTOM_TRACK_PATH_PREFIX + cleanId)
         memoryTrackCache.remove(cleanId)
         clearTrackIndex(context, cleanId)
     }
@@ -424,13 +477,32 @@ object AlbumArtworkManager {
      */
     fun removeCustomAlbumArtwork(context: Context, albumName: String?, artistName: String?) {
         val verifiedAlbumKey = createVerifiedAlbumKey(albumName, artistName) ?: return
-        val targetFile = getCustomAlbumFile(context, verifiedAlbumKey)
-        if (targetFile.exists()) {
-            targetFile.delete()
+        resolveExistingCustomAlbumFile(context, verifiedAlbumKey)?.let { file ->
+            evictCoilCachesForUri(context, Uri.fromFile(file).toString())
+            file.delete()
         }
+        cleanupOldCustomFiles(getCustomArtworkDir(context), "album_${verifiedAlbumKey}", keepFileName = null)
+        clearCustomFilePathPref(context, KEY_CUSTOM_ALBUM_PATH_PREFIX + verifiedAlbumKey)
         memoryAlbumCache.remove(verifiedAlbumKey)
         clearVerifiedAlbumArtwork(context, verifiedAlbumKey)
         memoryTrackCache.clear()
+    }
+
+    /**
+     * Evicts stale Coil memory & disk cache entries for a replaced or removed artwork URI.
+     */
+    @Suppress("OPT_IN_USAGE")
+    fun evictCoilCachesForUri(context: Context, artworkUri: String?) {
+        if (artworkUri.isNullOrBlank()) return
+        try {
+            val loader = context.imageLoader
+            loader.memoryCache?.let { mem ->
+                val keysToRemove = mem.keys.filter { it.key.startsWith(artworkUri) }
+                keysToRemove.forEach { mem.remove(it) }
+                mem.remove(MemoryCache.Key(artworkUri))
+            }
+            loader.diskCache?.remove(artworkUri)
+        } catch (_: Throwable) {}
     }
 
     /**
@@ -441,12 +513,7 @@ object AlbumArtworkManager {
         return try {
             val uri = Uri.parse(artworkUri)
             when (uri.scheme) {
-                "content" -> {
-                    context.contentResolver.openInputStream(uri)?.use { stream ->
-                        val bytes = stream.readBytes()
-                        decodeSampledBitmapFromBytes(bytes, targetSize)
-                    }
-                }
+                "content" -> decodeSampledBitmapFromContentUri(context, uri, targetSize)
                 else -> {
                     val file = if (uri.scheme == "file") File(uri.path ?: return null) else File(artworkUri)
                     if (file.exists() && file.length() > 0L) {
@@ -482,10 +549,6 @@ object AlbumArtworkManager {
         return normalized in SHARED_DUMP_FOLDERS
     }
 
-    /**
-     * Returns deterministic key ONLY when album and artist represent a specific real album.
-     * Prevents cross-contamination between unrelated tracks with "Local Audio" / "Unknown Album".
-     */
     fun createVerifiedAlbumKey(album: String?, artist: String?): String? {
         if (!isValidAlbumArtist(album, artist)) return null
         return createAlbumKey(album, artist)
@@ -573,22 +636,101 @@ object AlbumArtworkManager {
         }
     }
 
+    /**
+     * Memory-bounded streaming image copy with automatic EXIF orientation normalization.
+     * Avoids allocating entire uncompressed/raw gallery files in heap at once.
+     */
     private fun copyImageUriToFile(
         context: Context,
         sourceUri: Uri,
         targetFile: File,
         maxDimension: Int
-    ) {
-        targetFile.parentFile?.mkdirs()
-        val rawBytes = context.contentResolver.openInputStream(sourceUri)?.use { it.readBytes() } ?: return
-        val bitmap = decodeSampledBitmapFromBytes(rawBytes, maxDimension) ?: return
-        try {
-            FileOutputStream(targetFile).use { fos ->
-                bitmap.compress(Bitmap.CompressFormat.JPEG, 92, fos)
-                fos.flush()
+    ): Boolean {
+        return try {
+            targetFile.parentFile?.mkdirs()
+            val decoded = decodeSampledBitmapFromContentUri(context, sourceUri, maxDimension)
+                ?: return false
+            val exifOrientation = readExifOrientation(context, sourceUri)
+            val oriented = applyExifOrientation(decoded, exifOrientation)
+            try {
+                FileOutputStream(targetFile).use { fos ->
+                    val ok = oriented.compress(Bitmap.CompressFormat.JPEG, 92, fos)
+                    fos.flush()
+                    ok && targetFile.exists() && targetFile.length() > 0L
+                }
+            } finally {
+                if (oriented !== decoded) {
+                    decoded.recycle()
+                }
+                oriented.recycle()
             }
-        } finally {
-            bitmap.recycle()
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun decodeSampledBitmapFromContentUri(
+        context: Context,
+        uri: Uri,
+        targetSize: Int
+    ): Bitmap? {
+        return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, bounds)
+            } ?: return null
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+            var sampleSize = 1
+            while (bounds.outWidth / (sampleSize * 2) >= targetSize &&
+                bounds.outHeight / (sampleSize * 2) >= targetSize
+            ) {
+                sampleSize *= 2
+            }
+            val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, decodeOpts)
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun readExifOrientation(context: Context, uri: Uri): Int {
+        return try {
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                ExifInterface(stream).getAttributeInt(
+                    ExifInterface.TAG_ORIENTATION,
+                    ExifInterface.ORIENTATION_NORMAL
+                )
+            } ?: ExifInterface.ORIENTATION_NORMAL
+        } catch (_: Throwable) {
+            ExifInterface.ORIENTATION_NORMAL
+        }
+    }
+
+    private fun applyExifOrientation(bitmap: Bitmap, orientation: Int): Bitmap {
+        val matrix = Matrix()
+        when (orientation) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+            ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+            ExifInterface.ORIENTATION_TRANSPOSE -> {
+                matrix.postRotate(90f)
+                matrix.postScale(-1f, 1f)
+            }
+            ExifInterface.ORIENTATION_TRANSVERSE -> {
+                matrix.postRotate(270f)
+                matrix.postScale(-1f, 1f)
+            }
+            else -> return bitmap
+        }
+        return try {
+            Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+        } catch (_: Throwable) {
+            bitmap
         }
     }
 
@@ -687,6 +829,56 @@ object AlbumArtworkManager {
             .apply()
     }
 
+    private fun saveCustomFilePathPref(context: Context, key: String, path: String) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(key, path)
+            .apply()
+    }
+
+    private fun clearCustomFilePathPref(context: Context, key: String) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .remove(key)
+            .apply()
+    }
+
+    private fun resolveExistingCustomTrackFile(context: Context, cleanTrackId: String): File? {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val recordedPath = prefs.getString(KEY_CUSTOM_TRACK_PATH_PREFIX + cleanTrackId, null)
+        if (!recordedPath.isNullOrBlank()) {
+            val f = File(recordedPath)
+            if (f.exists() && f.length() > 0L) return f
+        }
+        val legacy = getLegacyCustomTrackFile(context, cleanTrackId)
+        if (legacy.exists() && legacy.length() > 0L) return legacy
+        return null
+    }
+
+    private fun resolveExistingCustomAlbumFile(context: Context, verifiedAlbumKey: String): File? {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val recordedPath = prefs.getString(KEY_CUSTOM_ALBUM_PATH_PREFIX + verifiedAlbumKey, null)
+        if (!recordedPath.isNullOrBlank()) {
+            val f = File(recordedPath)
+            if (f.exists() && f.length() > 0L) return f
+        }
+        val legacy = getLegacyCustomAlbumFile(context, verifiedAlbumKey)
+        if (legacy.exists() && legacy.length() > 0L) return legacy
+        return null
+    }
+
+    private fun cleanupOldCustomFiles(dir: File, prefix: String, keepFileName: String?) {
+        try {
+            dir.listFiles()?.forEach { file ->
+                if ((file.name == "$prefix.jpg" || file.name.startsWith("${prefix}_")) &&
+                    file.name != keepFileName
+                ) {
+                    file.delete()
+                }
+            }
+        } catch (_: Throwable) {}
+    }
+
     private fun getArtworkCacheDir(context: Context): File {
         val dir = File(context.cacheDir, "artwork_cache")
         if (!dir.exists()) dir.mkdirs()
@@ -699,15 +891,11 @@ object AlbumArtworkManager {
         return dir
     }
 
-    private fun getLegacyCachedFile(context: Context, cleanId: String): File {
-        return File(getArtworkCacheDir(context), "$cleanId.jpg")
-    }
-
-    private fun getCustomTrackFile(context: Context, cleanId: String): File {
+    private fun getLegacyCustomTrackFile(context: Context, cleanId: String): File {
         return File(getCustomArtworkDir(context), "track_$cleanId.jpg")
     }
 
-    private fun getCustomAlbumFile(context: Context, albumKey: String): File {
+    private fun getLegacyCustomAlbumFile(context: Context, albumKey: String): File {
         return File(getCustomArtworkDir(context), "album_$albumKey.jpg")
     }
 }

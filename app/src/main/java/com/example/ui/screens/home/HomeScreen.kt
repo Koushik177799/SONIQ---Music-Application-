@@ -189,7 +189,7 @@ fun HomeScreen(
                     NeoBrutalIconButton(
                         onClick = { viewModel.toggleHomeSortDirection() },
                         backgroundColor = neo.card,
-                        size = 44.dp,
+                        size = 48.dp,
                         cornerRadius = 5.dp,
                         modifier = Modifier.testTag("home_sort_direction_btn")
                     ) {
@@ -209,7 +209,7 @@ fun HomeScreen(
                     NeoBrutalIconButton(
                         onClick = { showSortDialog = true },
                         backgroundColor = neo.card,
-                        size = 44.dp,
+                        size = 48.dp,
                         cornerRadius = 5.dp,
                         modifier = Modifier.testTag("home_sort_pill_btn")
                     ) {
@@ -226,7 +226,7 @@ fun HomeScreen(
                         NeoBrutalIconButton(
                             onClick = { showOverflowMenu = true },
                             backgroundColor = neo.card,
-                            size = 44.dp,
+                            size = 48.dp,
                             cornerRadius = 5.dp,
                             modifier = Modifier.testTag("home_more_btn")
                         ) {
@@ -946,7 +946,10 @@ private fun HomeCustomSectionShelf(
                 sortedTracks.groupBy { it.album.ifBlank { "Local Singles" } }
                     .entries
                     .take(10)
-                    .map { (album, list) -> Triple(album, list.first().coverUrl, list) }
+                    .map { (album, list) ->
+                        val cover = list.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl ?: list.first().coverUrl
+                        Triple(album, cover, list)
+                    }
             }
             if (albums.isEmpty()) return
             Column(

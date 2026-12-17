@@ -54,7 +54,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -88,10 +88,10 @@ fun EqualizerScreen(
     viewModel: SoniqViewModel,
     modifier: Modifier = Modifier
 ) {
-    val playbackState by viewModel.playbackState.collectAsState()
-    val visualizerAmplitudes by viewModel.visualizerAmplitudes.collectAsState()
-    val customPresets by viewModel.customPresets.collectAsState()
-    val playerSettings by viewModel.playerSettings.collectAsState()
+    val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
+    val visualizerAmplitudes by viewModel.visualizerAmplitudes.collectAsStateWithLifecycle()
+    val customPresets by viewModel.customPresets.collectAsStateWithLifecycle()
+    val playerSettings by viewModel.playerSettings.collectAsStateWithLifecycle()
     val clipboardManager = LocalClipboardManager.current
 
     // Active band mode (5, 10, 20 bands)
@@ -692,15 +692,15 @@ fun EqualizerScreen(
                                         renamePresetTarget = preset
                                         renamePresetInput = preset.name
                                     },
-                                    modifier = Modifier.size(32.dp)
+                                    modifier = Modifier.size(48.dp)
                                 ) {
-                                    Icon(Icons.Default.Edit, contentDescription = "Rename", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Default.Edit, contentDescription = "Rename", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                                 }
                                 IconButton(
                                     onClick = { viewModel.deleteCustomPreset(preset.id) },
-                                    modifier = Modifier.size(32.dp)
+                                    modifier = Modifier.size(48.dp)
                                 ) {
-                                    Icon(Icons.Default.Delete, contentDescription = "Delete", tint = Color(0xFFFF5252), modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Default.Delete, contentDescription = "Delete", tint = Color(0xFFFF5252), modifier = Modifier.size(18.dp))
                                 }
                             }
                         }

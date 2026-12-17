@@ -332,17 +332,26 @@ fun ManualArtworkEditorDialog(
     onSaveAlbumArtwork: ((Uri) -> Unit)? = null,
     onResetArtwork: (() -> Unit)? = null
 ) {
+    val context = LocalContext.current
     val effectiveApplyToTrack: (Uri) -> Unit = onSaveTrackArtwork ?: onApplyToTrack
     val effectiveApplyToAlbum: (Uri) -> Unit = onSaveAlbumArtwork ?: onApplyToAlbum
     val effectiveRemoveArtwork: () -> Unit = onResetArtwork ?: onRemoveArtwork
 
+    val isGenericAlbum = remember(track.album) {
+        com.example.data.audio.AlbumArtworkManager.isGenericAlbum(track.album)
+    }
+
     var selectedImageUri by remember { mutableStateOf<Uri?>(null) }
-    var applyScope by remember { mutableStateOf<ArtworkScope>(ArtworkScope.ALBUM) }
+    var applyScope by remember(isGenericAlbum) {
+        mutableStateOf(if (isGenericAlbum) ArtworkScope.TRACK else ArtworkScope.ALBUM)
+    }
+    var validationError by remember { mutableStateOf<String?>(null) }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri: Uri? ->
         if (uri != null) {
+            validationError = null
             selectedImageUri = uri
         }
     }
@@ -461,10 +470,15 @@ fun ManualArtworkEditorDialog(
                         }
 
                         OutlinedButton(
-                            onClick = { applyScope = ArtworkScope.ALBUM },
+                            onClick = {
+                                if (!isGenericAlbum) {
+                                    applyScope = ArtworkScope.ALBUM
+                                }
+                            },
+                            enabled = !isGenericAlbum,
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(10.dp),
-                            colors = if (applyScope == ArtworkScope.ALBUM) {
+                            colors = if (applyScope == ArtworkScope.ALBUM && !isGenericAlbum) {
                                 ButtonDefaults.outlinedButtonColors(
                                     containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
                                 )
@@ -473,6 +487,24 @@ fun ManualArtworkEditorDialog(
                             Text("Entire Album", fontSize = 12.sp)
                         }
                     }
+
+                    if (isGenericAlbum) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Generic album tag detected — applying to this song only.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                if (!validationError.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = validationError.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.error
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
@@ -504,7 +536,15 @@ fun ManualArtworkEditorDialog(
                 Button(
                     onClick = {
                         val uri = selectedImageUri ?: return@Button
-                        if (applyScope == ArtworkScope.ALBUM) {
+                        val readable = com.example.data.audio.AlbumArtworkManager.isArtworkUriAccessible(
+                            uri.toString(),
+                            context
+                        )
+                        if (!readable) {
+                            validationError = "Unable to read the selected image. Please pick a valid image."
+                            return@Button
+                        }
+                        if (applyScope == ArtworkScope.ALBUM && !isGenericAlbum) {
                             effectiveApplyToAlbum(uri)
                         } else {
                             effectiveApplyToTrack(uri)

@@ -214,7 +214,7 @@ fun LibraryScreen(
                                 else -> activeSection = LibraryBrowseSection.PLAYLISTS
                             }
                         },
-                        size = 44.dp,
+                        size = 48.dp,
                         cornerRadius = 5.dp,
                         modifier = Modifier.testTag("library_back_playlists_btn")
                     ) {
@@ -346,8 +346,18 @@ fun LibraryScreen(
             drilledAlbum != null -> {
                 val allTracks by viewModel.allTracks.collectAsStateWithLifecycle()
                 val album = drilledAlbum!!
-                val albumTracks = remember(allTracks, album.title) {
-                    allTracks.filter { it.album == album.title }
+                val albumTracks = remember(allTracks, album.title, album.artist) {
+                    val cleanAlbum = album.title.ifBlank { "Local Audio" }
+                    val isGeneric = com.example.data.audio.AlbumArtworkManager.isGenericAlbum(cleanAlbum)
+                    allTracks.filter { track ->
+                        val trackAlbum = track.album.ifBlank { "Local Audio" }
+                        if (isGeneric) {
+                            trackAlbum == cleanAlbum
+                        } else {
+                            val resolvedArtist = track.albumArtist.ifBlank { track.artist.ifBlank { "Unknown Artist" } }
+                            trackAlbum == cleanAlbum && resolvedArtist.equals(album.artist, ignoreCase = true)
+                        }
+                    }
                 }
                 DrillDownTrackList(
                     title = album.title,

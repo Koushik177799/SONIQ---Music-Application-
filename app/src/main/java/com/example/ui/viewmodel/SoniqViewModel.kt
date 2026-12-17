@@ -681,15 +681,27 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
             trebleStrength = initialSettings.trebleBoostStrength,
             virtualizerStrength = initialSettings.virtualizerStrength,
             stereoBalance = initialSettings.stereoBalance,
-            preampGainDb = initialSettings.preampGainDb
+            preampGainDb = initialSettings.preampGainDb,
+            isEqEnabled = initialSettings.isEqEnabled,
+            eqBandGains = initialSettings.eqBandGains,
+            activePresetName = initialSettings.activePresetName,
+            isVirtualSurroundEnabled = initialSettings.isVirtualSurroundEnabled
         )
 
         viewModelScope.launch {
             repository.initializeCatalogIfNeeded()
+            repository.healMissingCachedArtwork()
         }
 
         audioEngine.onTrackCompleted = {
-            playNextTrack()
+            handleTrackCompleted()
+        }
+
+        audioEngine.onSleepTimerExpired = {
+            _playerSettings.value = _playerSettings.value.copy(
+                isSleepTimerActive = false,
+                sleepTimerRemainingMinutes = 0
+            )
         }
 
         audioEngine.onHeadphoneConnected = { isBluetooth ->
@@ -903,7 +915,6 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
         audioEngine.playTrack(track, fadeInMs = adv.fadeInMs)
         viewModelScope.launch {
             repository.recordListening(track.id)
-            updateStats()
         }
     }
 
@@ -918,11 +929,17 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
             _queueIndex.value = currentQ.lastIndex
         }
         val adv = _playerSettings.value.advancedPlayback
+        if (adv.repeatBehaviour == com.example.data.model.RepeatBehaviour.SINGLE_TRACK_LOCK &&
+            playbackState.value.repeatMode != RepeatMode.ONE
+        ) {
+            while (playbackState.value.repeatMode != RepeatMode.ONE) {
+                audioEngine.cycleRepeatMode()
+            }
+        }
         recordRecentSessionId(track.id)
         audioEngine.playTrack(track, fadeInMs = adv.fadeInMs)
         viewModelScope.launch {
             repository.recordListening(track.id)
-            updateStats()
         }
     }
 
@@ -934,17 +951,46 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
         audioEngine.togglePlayPause(fadeInMs = adv.fadeInMs, fadeOutMs = adv.fadeOutMs)
     }
 
-    fun playNextTrack() {
+    private fun handleTrackCompleted() {
+        val curState = playbackState.value
+        val finishedTrack = curState.currentTrack
+        val playedDurationSec = (
+            curState.durationMs.takeIf { it > 0L }
+                ?: finishedTrack?.durationMs
+                ?: 0L
+            ) / 1000L
+
+        if (finishedTrack != null) {
+            recordCompletedTrackStats(finishedTrack, playedDurationSec)
+        }
+
+        if (curState.isSleepTimerEndOfTrack) {
+            audioEngine.cancelSleepTimer()
+            audioEngine.pause(_playerSettings.value.advancedPlayback.fadeOutMs.coerceAtMost(250))
+            _playerSettings.value = _playerSettings.value.copy(
+                isSleepTimerActive = false,
+                sleepTimerRemainingMinutes = 0
+            )
+            return
+        }
+
+        playNextTrack(isAutoAdvance = true)
+    }
+
+    fun playNextTrack(isAutoAdvance: Boolean = false) {
         val q = _queue.value
         if (q.isEmpty()) return
         val isShuffle = playbackState.value.isShuffle
         val repeatMode = playbackState.value.repeatMode
         val adv = _playerSettings.value.advancedPlayback
 
-        // Honor STOP_AFTER_QUEUE or RepeatMode.OFF at end of queue
-        if (!isShuffle && _queueIndex.value >= q.lastIndex &&
-            (repeatMode == RepeatMode.OFF || adv.repeatBehaviour == com.example.data.model.RepeatBehaviour.STOP_AFTER_QUEUE)
-        ) {
+        // Honor STOP_AFTER_QUEUE or RepeatMode.OFF at end of queue on auto-advance (and STOP_AFTER_QUEUE on manual skip)
+        val atEndOfOrderedQueue = !isShuffle && _queueIndex.value >= q.lastIndex
+        val shouldStopAtEnd = atEndOfOrderedQueue && (
+            adv.repeatBehaviour == com.example.data.model.RepeatBehaviour.STOP_AFTER_QUEUE ||
+                (isAutoAdvance && repeatMode == RepeatMode.OFF)
+            )
+        if (shouldStopAtEnd) {
             audioEngine.pause(adv.fadeOutMs)
             return
         }
@@ -997,7 +1043,6 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
         audioEngine.playTrack(track, fadeInMs = adv.fadeInMs)
         viewModelScope.launch {
             repository.recordListening(track.id)
-            updateStats()
         }
     }
 
@@ -1017,7 +1062,6 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
         audioEngine.playTrack(track, fadeInMs = adv.fadeInMs)
         viewModelScope.launch {
             repository.recordListening(track.id)
-            updateStats()
         }
     }
 
@@ -1215,23 +1259,37 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
     fun updateTrackArtwork(trackId: String, imageUri: Uri) {
         viewModelScope.launch {
             val savedPath = repository.updateTrackArtwork(trackId, imageUri)
+            if (savedPath.isBlank()) {
+                _scannerStatusMessage.value = "Could not import selected image for artwork."
+                return@launch
+            }
             val current = playbackState.value.currentTrack
             if (current != null && current.id == trackId) {
                 audioEngine.updateCurrentTrackCover(savedPath)
             }
+            _queue.value = _queue.value.map { if (it.id == trackId) it.copy(coverUrl = savedPath) else it }
         }
     }
 
     fun updateAlbumArtwork(album: String, artist: String?, imageUri: Uri) {
         viewModelScope.launch {
             val savedPath = repository.updateAlbumArtwork(album, artist, imageUri)
-            if (savedPath.isNotBlank()) {
-                val current = playbackState.value.currentTrack
-                if (current != null && current.album.equals(album, ignoreCase = true) &&
-                    (artist.isNullOrBlank() || current.artist.equals(artist, ignoreCase = true) || current.albumArtist.equals(artist, ignoreCase = true))
+            if (savedPath.isBlank()) {
+                _scannerStatusMessage.value = "Album artwork requires a specific non-generic album and valid image."
+                return@launch
+            }
+            val current = playbackState.value.currentTrack
+            if (current != null && current.album.equals(album, ignoreCase = true) &&
+                (artist.isNullOrBlank() || current.artist.equals(artist, ignoreCase = true) || current.albumArtist.equals(artist, ignoreCase = true))
+            ) {
+                audioEngine.updateCurrentTrackCover(savedPath)
+            }
+            _queue.value = _queue.value.map { qTrack ->
+                if (qTrack.album.equals(album, ignoreCase = true) &&
+                    (artist.isNullOrBlank() || qTrack.artist.equals(artist, ignoreCase = true) || qTrack.albumArtist.equals(artist, ignoreCase = true))
                 ) {
-                    audioEngine.updateCurrentTrackCover(savedPath)
-                }
+                    qTrack.copy(coverUrl = savedPath)
+                } else qTrack
             }
         }
     }
@@ -1310,24 +1368,42 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
     // Audio & Equalizer Controls
     fun setEqualizerEnabled(enabled: Boolean) {
         audioEngine.setEqualizerEnabled(enabled)
+        _playerSettings.value = _playerSettings.value.copy(isEqEnabled = enabled)
+        persistSettings()
     }
 
     fun setEqEnabled(enabled: Boolean) = setEqualizerEnabled(enabled)
 
     fun setBandGain(bandIndex: Int, gainDb: Float) {
         audioEngine.setBandGain(bandIndex, gainDb)
+        val st = audioEngine.playbackState.value
+        _playerSettings.value = _playerSettings.value.copy(
+            eqBandGains = st.eqBandGains,
+            activePresetName = st.activePresetName
+        )
+        persistSettings()
     }
 
     fun setEqBandGain(bandIndex: Int, gainDb: Float) = setBandGain(bandIndex, gainDb)
 
     fun applyPreset(preset: CustomEqualizerPreset) {
-        val gains = preset.bandGainsJson.split(",").mapNotNull { it.toFloatOrNull() }
+        val parsed = preset.bandGainsJson.split(",").mapNotNull { it.trim().toFloatOrNull() }
+        val gains = if (parsed.size == 10) parsed else List(10) { idx -> parsed.getOrElse(idx) { 0f } }
         audioEngine.applyPreset(preset.name, gains, preset.bassBoost, preset.virtualizer)
+        _playerSettings.value = _playerSettings.value.copy(
+            activePresetName = preset.name,
+            eqBandGains = gains,
+            bassBoostStrength = preset.bassBoost,
+            virtualizerStrength = preset.virtualizer
+        )
+        persistSettings()
     }
 
     fun saveCustomPreset(name: String, gains: List<Float>, bass: Int, virt: Int) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
         viewModelScope.launch {
-            repository.saveCustomPreset(name, gains, bass, virt)
+            repository.saveCustomPreset(trimmed, gains, bass, virt)
         }
     }
 
@@ -1345,8 +1421,10 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
     fun deleteCustomPreset(presetId: String) = deletePreset(presetId)
 
     fun renameCustomPreset(presetId: String, newName: String) {
+        val trimmed = newName.trim()
+        if (trimmed.isEmpty()) return
         viewModelScope.launch {
-            repository.renamePreset(presetId, newName)
+            repository.renamePreset(presetId, trimmed)
         }
     }
 
@@ -1367,18 +1445,27 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
 
     fun importPresetsJson(json: String): Boolean {
         return try {
-            val array = org.json.JSONArray(json)
+            val array = org.json.JSONArray(json.trim())
+            if (array.length() == 0) return false
+            val importedList = mutableListOf<Triple<String, List<Float>, Pair<Int, Int>>>()
             for (i in 0 until array.length()) {
-                val obj = array.getJSONObject(i)
-                val name = obj.optString("name", "Imported Preset")
-                val gainsStr = obj.optString("bandGains", "0,0,0,0,0,0,0,0,0,0")
-                val gains = gainsStr.split(",").mapNotNull { it.toFloatOrNull() }
-                val bass = obj.optInt("bassBoost", 200)
-                val virt = obj.optInt("virtualizer", 200)
-                saveCustomPreset(name, gains, bass, virt)
+                val obj = array.optJSONObject(i) ?: continue
+                val name = obj.optString("name", "").trim()
+                if (name.isEmpty()) continue
+                val gainsStr = obj.optString("bandGains", "")
+                val parsed = gainsStr.split(",").mapNotNull { it.trim().toFloatOrNull() }
+                if (parsed.isEmpty()) continue
+                val gains = List(10) { idx -> parsed.getOrElse(idx) { 0f }.coerceIn(-12f, 12f) }
+                val bass = obj.optInt("bassBoost", 200).coerceIn(0, 1000)
+                val virt = obj.optInt("virtualizer", 200).coerceIn(0, 1000)
+                importedList += Triple(name, gains, bass to virt)
+            }
+            if (importedList.isEmpty()) return false
+            importedList.forEach { (name, gains, dsp) ->
+                saveCustomPreset(name, gains, dsp.first, dsp.second)
             }
             true
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             false
         }
     }
@@ -1395,9 +1482,12 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
         persistSettings()
     }
 
-    fun setVirtualSurround(enabled: Boolean, strength: Int = 250) {
+    fun setVirtualSurround(enabled: Boolean, strength: Int = _playerSettings.value.virtualizerStrength) {
         audioEngine.setVirtualSurround(enabled, strength)
-        _playerSettings.value = _playerSettings.value.copy(virtualizerStrength = strength)
+        _playerSettings.value = _playerSettings.value.copy(
+            isVirtualSurroundEnabled = enabled,
+            virtualizerStrength = strength
+        )
         persistSettings()
     }
 
@@ -1602,6 +1692,40 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
 
     fun removeDuplicateFromLibrary(track: Track) {
         markTrackClassification(track, UserOverrideDecision.EXCLUDE_MANUAL)
+    }
+
+    fun removeDuplicatesFromLibrary(tracks: List<Track>) {
+        if (tracks.isEmpty()) return
+        viewModelScope.launch {
+            tracks.forEach { track ->
+                repository.applyUserAudioDecision(
+                    trackId = track.id,
+                    audioUrl = track.audioUrl,
+                    filePath = track.localFilePath ?: "",
+                    decision = UserOverrideDecision.EXCLUDE_MANUAL
+                )
+            }
+            _scannerStatusMessage.value = "Removed ${tracks.size} selected duplicate(s) from Library"
+        }
+    }
+
+    fun requestDeleteAudioFiles(tracks: List<Track>) {
+        if (tracks.isEmpty()) return
+        viewModelScope.launch {
+            var deletedCount = 0
+            for (track in tracks) {
+                when (val result = repository.deleteTrackFile(track)) {
+                    is FileDeleteResult.Deleted -> deletedCount++
+                    is FileDeleteResult.RequiresSystemConfirmation -> {
+                        _pendingSystemDeleteRequest.value = result.intentSender to result.track
+                    }
+                    is FileDeleteResult.Failed -> Unit
+                }
+            }
+            if (deletedCount > 0) {
+                _scannerStatusMessage.value = "Deleted $deletedCount selected file(s) from device"
+            }
+        }
     }
 
     fun requestDeleteAudioFile(track: Track) {
@@ -2403,11 +2527,14 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
         _searchCategoryIndex.value = index
     }
 
-    private fun updateStats() {
+    private fun recordCompletedTrackStats(track: Track, playedSeconds: Long) {
         val current = _listeningStats.value
+        val validSeconds = playedSeconds.coerceIn(0L, 7200L)
         _listeningStats.value = current.copy(
             tracksCompleted = current.tracksCompleted + 1,
-            totalPlaySeconds = current.totalPlaySeconds + 180L
+            totalPlaySeconds = current.totalPlaySeconds + validSeconds,
+            topGenre = track.genre.takeIf { it.isNotBlank() } ?: current.topGenre,
+            topArtist = track.artist.takeIf { it.isNotBlank() && !it.equals("Unknown Artist", true) } ?: current.topArtist
         )
         persistStats()
     }
@@ -2421,10 +2548,10 @@ class SoniqViewModel(application: Application) : AndroidViewModel(application), 
         audioEngine.syncPlayingStateFromService(false)
     }
 
-    override fun onNotificationNext() = playNextTrack()
+    override fun onNotificationNext() = playNextTrack(isAutoAdvance = false)
     override fun onNotificationPrevious() = playPreviousTrack()
     override fun onNotificationSeek(positionMs: Long) = seekTo(positionMs)
-    override fun onTrackCompleted() = playNextTrack()
+    override fun onTrackCompleted() = handleTrackCompleted()
 
     override fun onPlaybackStateUpdated(isPlaying: Boolean, isBuffering: Boolean, positionMs: Long, durationMs: Long) {
         audioEngine.onServicePlaybackStateUpdated(isPlaying, isBuffering, positionMs, durationMs)

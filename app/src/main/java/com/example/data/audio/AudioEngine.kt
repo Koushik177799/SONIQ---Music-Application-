@@ -113,6 +113,7 @@ class AudioEngine(private val context: Context) {
     private var fadeMultiplier: Float = 1.0f
 
     var onTrackCompleted: (() -> Unit)? = null
+    var onSleepTimerExpired: (() -> Unit)? = null
     var onHeadphoneConnected: ((isBluetooth: Boolean) -> Unit)? = null
     var onHeadphoneDisconnected: ((isBluetooth: Boolean) -> Unit)? = null
 
@@ -154,6 +155,11 @@ class AudioEngine(private val context: Context) {
                         }
                     }
                 }
+
+                // Sync initial repeat/shuffle mode with service
+                val st = _playbackState.value
+                boundService.setRepeatMode(st.repeatMode)
+                boundService.setShuffle(st.isShuffle)
 
                 // Check for existing audio session ID
                 val sessionId = boundService.getAudioSessionId()
@@ -264,15 +270,34 @@ class AudioEngine(private val context: Context) {
         trebleStrength: Int,
         virtualizerStrength: Int,
         stereoBalance: Float,
-        preampGainDb: Float
+        preampGainDb: Float,
+        isEqEnabled: Boolean = true,
+        eqBandGains: List<Float> = List(10) { 0f },
+        activePresetName: String = "Flat",
+        isVirtualSurroundEnabled: Boolean = true
     ) {
+        val normalizedGains = if (eqBandGains.size == 10) {
+            eqBandGains.map { it.coerceIn(-12f, 12f) }
+        } else List(10) { 0f }
         _playbackState.value = _playbackState.value.copy(
             bassBoostStrength = bassStrength.coerceIn(0, 1000),
             trebleBoostStrength = trebleStrength.coerceIn(0, 1000),
             virtualizerStrength = virtualizerStrength.coerceIn(0, 1000),
             stereoBalance = stereoBalance.coerceIn(-1f, 1f),
-            preampGainDb = preampGainDb.coerceIn(-6f, 6f)
+            preampGainDb = preampGainDb.coerceIn(-6f, 6f),
+            isEqEnabled = isEqEnabled,
+            eqBandGains = normalizedGains,
+            activePresetName = activePresetName.ifBlank { "Flat" },
+            isVirtualSurroundEnabled = isVirtualSurroundEnabled
         )
+        try {
+            equalizer?.enabled = isEqEnabled
+            applyEqGains(normalizedGains)
+            virtualizer?.enabled = isVirtualSurroundEnabled
+            if (isVirtualSurroundEnabled) {
+                virtualizer?.setStrength(virtualizerStrength.coerceIn(0, 1000).toShort())
+            }
+        } catch (_: Exception) {}
         applyVolumeAndBalance()
     }
 
@@ -763,6 +788,7 @@ class AudioEngine(private val context: Context) {
 
     fun startSleepTimer(minutes: Int, fadeOutEnabled: Boolean = true) {
         sleepTimerJob?.cancel()
+        MusicPlaybackService.sleepTimerEndOfTrack = false
         if (minutes <= 0) {
             cancelSleepTimer()
             return
@@ -793,12 +819,14 @@ class AudioEngine(private val context: Context) {
                     sleepTimerRemainingSeconds = 0,
                     isSleepTimerEndOfTrack = false
                 )
+                onSleepTimerExpired?.invoke()
             }
         }
     }
 
     fun startSleepTimerEndOfTrack() {
         sleepTimerJob?.cancel()
+        MusicPlaybackService.sleepTimerEndOfTrack = true
         _playbackState.value = _playbackState.value.copy(
             isSleepTimerEndOfTrack = true,
             sleepTimerRemainingSeconds = 0
@@ -807,6 +835,7 @@ class AudioEngine(private val context: Context) {
 
     fun cancelSleepTimer() {
         sleepTimerJob?.cancel()
+        MusicPlaybackService.sleepTimerEndOfTrack = false
         setMasterVolume(1.0f)
         _playbackState.value = _playbackState.value.copy(
             sleepTimerRemainingSeconds = 0,

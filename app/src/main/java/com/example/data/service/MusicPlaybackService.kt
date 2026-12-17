@@ -92,6 +92,9 @@ class MusicPlaybackService : MediaSessionService() {
         @Volatile
         var publishBluetoothMetadata: Boolean = true
 
+        @Volatile
+        var sleepTimerEndOfTrack: Boolean = false
+
         private val _diagnosticsState = MutableStateFlow(MediaSessionDiagnostics())
         val diagnosticsState: StateFlow<MediaSessionDiagnostics> = _diagnosticsState.asStateFlow()
 
@@ -274,8 +277,12 @@ class MusicPlaybackService : MediaSessionService() {
                             updateDiagnostics(lastPlaybackStateLabel = stateName)
 
                             if (playbackState == Player.STATE_ENDED) {
-                                Log.i(DIAG_TAG, "Track reached STATE_ENDED (repeatMode=$repeatMode)")
-                                if (repeatMode == Player.REPEAT_MODE_ONE) {
+                                Log.i(DIAG_TAG, "Track reached STATE_ENDED (repeatMode=$repeatMode sleepEndOfTrack=$sleepTimerEndOfTrack)")
+                                if (sleepTimerEndOfTrack) {
+                                    sleepTimerEndOfTrack = false
+                                    pause()
+                                    serviceCallback?.onTrackCompleted()
+                                } else if (repeatMode == Player.REPEAT_MODE_ONE) {
                                     seekTo(0L)
                                     play()
                                 } else {
@@ -542,8 +549,13 @@ class MusicPlaybackService : MediaSessionService() {
         currentTrack = track
 
         try {
+            val rawLocal = track.localFilePath
             val audioUri = when {
-                !track.localFilePath.isNullOrBlank() -> Uri.fromFile(File(track.localFilePath))
+                !rawLocal.isNullOrBlank() &&
+                    (rawLocal.startsWith("content://") || rawLocal.startsWith("file://") || rawLocal.startsWith("http")) ->
+                    Uri.parse(rawLocal)
+                !rawLocal.isNullOrBlank() ->
+                    Uri.fromFile(File(rawLocal))
                 track.audioUrl.startsWith("content://") ||
                     track.audioUrl.startsWith("file://") ||
                     track.audioUrl.startsWith("http") -> Uri.parse(track.audioUrl)

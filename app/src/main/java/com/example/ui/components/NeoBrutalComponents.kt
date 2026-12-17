@@ -37,6 +37,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -254,7 +255,9 @@ fun NeoBrutalFilterChip(
 ) {
     val neo = MaterialTheme.neoBrutal
     NeoBrutalCard(
-        modifier = modifier.height(38.dp),
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .height(38.dp),
         backgroundColor = if (isSelected) selectedBackgroundColor else neo.card,
         borderColor = neo.border,
         shadowColor = neo.shadow,
@@ -296,6 +299,7 @@ fun NeoBrutalColorWheelSwatch(
 
     Box(
         modifier = modifier
+            .minimumInteractiveComponentSize()
             .size(size)
             .clip(CircleShape)
             .clickable(onClick = onClick)

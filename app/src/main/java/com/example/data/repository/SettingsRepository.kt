@@ -539,6 +539,11 @@ class SettingsRepository(context: Context) {
 
             val activeProfileId = json.optString("activeProfileId", "").ifBlank { null }
 
+            val gainsArr = json.optJSONArray("eqBandGains")
+            val eqBandGains = if (gainsArr != null && gainsArr.length() == 10) {
+                List(10) { idx -> gainsArr.optDouble(idx, 0.0).toFloat().coerceIn(-12f, 12f) }
+            } else List(10) { 0f }
+
             PlayerSettings(
                 uiInterfaceStyle = uiInterfaceStyle,
                 themePalette = themePalette,
@@ -599,7 +604,11 @@ class SettingsRepository(context: Context) {
                 savedProfiles = savedProfiles,
                 showPlaybackNotifications = json.optBoolean("showPlaybackNotifications", true),
                 showLockScreenControls = json.optBoolean("showLockScreenControls", true),
-                showNotificationArtwork = json.optBoolean("showNotificationArtwork", true)
+                showNotificationArtwork = json.optBoolean("showNotificationArtwork", true),
+                isEqEnabled = json.optBoolean("isEqEnabled", true),
+                eqBandGains = eqBandGains,
+                activePresetName = json.optString("activePresetName", "Flat").ifBlank { "Flat" },
+                isVirtualSurroundEnabled = json.optBoolean("isVirtualSurroundEnabled", true)
             )
         } catch (_: Exception) {
             null
@@ -869,6 +878,10 @@ class SettingsRepository(context: Context) {
         put("showPlaybackNotifications", settings.showPlaybackNotifications)
         put("showLockScreenControls", settings.showLockScreenControls)
         put("showNotificationArtwork", settings.showNotificationArtwork)
+        put("isEqEnabled", settings.isEqEnabled)
+        put("eqBandGains", JSONArray().apply { settings.eqBandGains.forEach { put(it.toDouble()) } })
+        put("activePresetName", settings.activePresetName)
+        put("isVirtualSurroundEnabled", settings.isVirtualSurroundEnabled)
 
         if (includeProfiles) {
             put("activeProfileId", settings.activeProfileId ?: "")

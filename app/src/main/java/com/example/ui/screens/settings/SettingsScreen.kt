@@ -72,6 +72,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -165,7 +166,7 @@ fun SettingsScreen(
             .statusBarsPadding()
             .testTag("settings_screen"),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 180.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item(key = "settings_header_and_mode", contentType = "appearance_header") {
             Column(modifier = Modifier.fillMaxWidth()) {
@@ -181,7 +182,7 @@ fun SettingsScreen(
                     modifier = Modifier.testTag("settings_title_badge")
                 )
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
         // ── 1. APPEARANCE Section Header ───────────────────────────────────────
         Text(
@@ -203,7 +204,7 @@ fun SettingsScreen(
                 .testTag("settings_dark_mode_card"),
             cornerRadius = 5.dp
         ) {
-            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -250,11 +251,11 @@ fun SettingsScreen(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(6.dp))
 
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     NeoBrutalFilterChip(
                         label = "Light",
@@ -304,7 +305,7 @@ fun SettingsScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
@@ -333,16 +334,16 @@ fun SettingsScreen(
                 FlowRow(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     ThemePaletteOption.entries.forEach { palette ->
                         NeoBrutalColorWheelSwatch(
                             palette = palette,
                             isSelected = settings.themePalette == palette,
                             onClick = { viewModel.updateThemePalette(palette) },
-                            size = 44.dp
+                            size = 48.dp
                         )
                     }
                 }
@@ -350,16 +351,16 @@ fun SettingsScreen(
                 HorizontalDivider(thickness = 1.dp, color = neo.border.copy(alpha = 0.25f))
 
                 // Typography Selector
-                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
                     Text(
                         text = "TYPOGRAPHY STYLE",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
                         color = neo.sectionHeaderAccent
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         AppTypographyOption.entries.forEach { option ->
                             NeoBrutalFilterChip(
@@ -373,13 +374,13 @@ fun SettingsScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         text = "BUTTON & ICON COLORS",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
                         color = neo.sectionHeaderAccent
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -642,15 +643,18 @@ fun SettingsScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             LyricsHighlightColor.entries.forEach { colorMode ->
-                                val isSel = settings.lyricsSettings.highlightColor == colorMode
+                                val isSel = settings.lyricsSettings.highlightColor == colorMode && settings.lyricsSettings.customActiveColorHex.isBlank()
                                 Box(
                                     modifier = Modifier
+                                        .minimumInteractiveComponentSize()
                                         .size(34.dp)
                                         .clip(RoundedCornerShape(4.dp))
                                         .background(Color(colorMode.colorHex))
                                         .border(if (isSel) 3.dp else 1.5.dp, neo.border, RoundedCornerShape(4.dp))
                                         .clickable {
-                                            viewModel.updateLyricsSettings { it.copy(highlightColor = colorMode) }
+                                            viewModel.updateLyricsSettings {
+                                                it.copy(highlightColor = colorMode, customActiveColorHex = "")
+                                            }
                                         }
                                 )
                             }
@@ -1538,7 +1542,11 @@ fun SettingsScreen(
                     }
                     is UpdateCheckState.UpToDate -> {
                         Spacer(modifier = Modifier.height(8.dp))
-                        Text("You're on the latest version.", style = MaterialTheme.typography.bodySmall, color = neo.textSecondary)
+                        Text("You're on the latest offline build.", style = MaterialTheme.typography.bodySmall, color = neo.textSecondary)
+                    }
+                    is UpdateCheckState.Error -> {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(state.message, style = MaterialTheme.typography.bodySmall, color = neo.buttonBg)
                     }
                     else -> {}
                 }
@@ -1792,6 +1800,7 @@ fun SettingsScreen(
                             val isSel = settings.accentTheme == accent
                             Box(
                                 modifier = Modifier
+                                    .minimumInteractiveComponentSize()
                                     .size(36.dp)
                                     .clip(RoundedCornerShape(4.dp))
                                     .background(accent.primary)

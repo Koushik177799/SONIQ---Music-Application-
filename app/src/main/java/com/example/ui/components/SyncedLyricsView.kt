@@ -60,6 +60,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
@@ -346,7 +347,7 @@ fun SyncedLyricsView(
                 ) {
                     IconButton(
                         onClick = { isSearchActive = !isSearchActive },
-                        modifier = Modifier.size(40.dp).testTag("lyrics_search_btn")
+                        modifier = Modifier.size(48.dp).testTag("lyrics_search_btn")
                     ) {
                         Icon(
                             imageVector = if (isSearchActive) Icons.Default.Close else Icons.Default.Search,
@@ -360,7 +361,7 @@ fun SyncedLyricsView(
                         onClick = {
                             onUpdateLyricsSettings?.invoke { it.copy(showTranslation = !it.showTranslation) }
                         },
-                        modifier = Modifier.size(40.dp).testTag("lyrics_translate_btn")
+                        modifier = Modifier.size(48.dp).testTag("lyrics_translate_btn")
                     ) {
                         Icon(
                             imageVector = Icons.Default.Translate,
@@ -372,7 +373,7 @@ fun SyncedLyricsView(
 
                     IconButton(
                         onClick = { showOffsetSheet = true },
-                        modifier = Modifier.size(40.dp).testTag("lyrics_offset_btn")
+                        modifier = Modifier.size(48.dp).testTag("lyrics_offset_btn")
                     ) {
                         Icon(
                             imageVector = Icons.Default.Tune,
@@ -384,7 +385,7 @@ fun SyncedLyricsView(
 
                     IconButton(
                         onClick = { showFontSheet = true },
-                        modifier = Modifier.size(40.dp).testTag("lyrics_font_btn")
+                        modifier = Modifier.size(48.dp).testTag("lyrics_font_btn")
                     ) {
                         Icon(
                             imageVector = Icons.Default.Settings,
@@ -397,7 +398,7 @@ fun SyncedLyricsView(
                     if (onImportLyrics != null) {
                         IconButton(
                             onClick = { showImportDialog = true },
-                            modifier = Modifier.size(40.dp).testTag("lyrics_edit_btn")
+                            modifier = Modifier.size(48.dp).testTag("lyrics_edit_btn")
                         ) {
                             Icon(
                                 imageVector = Icons.Default.EditNote,
@@ -414,7 +415,7 @@ fun SyncedLyricsView(
                             clipboardManager.setText(AnnotatedString(fullLyricsText))
                             isCopied = true
                         },
-                        modifier = Modifier.size(40.dp).testTag("lyrics_copy_btn")
+                        modifier = Modifier.size(48.dp).testTag("lyrics_copy_btn")
                     ) {
                         Icon(
                             imageVector = Icons.Default.ContentCopy,
@@ -870,10 +871,11 @@ fun SyncedLyricsView(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     LyricsHighlightColor.values().forEach { colorOption ->
-                        val isSelected = lyricsSettings.highlightColor == colorOption
+                        val isSelected = lyricsSettings.highlightColor == colorOption && lyricsSettings.customActiveColorHex.isBlank()
                         val optColor = Color(colorOption.colorHex)
                         Box(
                             modifier = Modifier
+                                .minimumInteractiveComponentSize()
                                 .size(38.dp)
                                 .clip(RoundedCornerShape(4.dp))
                                 .background(optColor)
@@ -883,7 +885,9 @@ fun SyncedLyricsView(
                                     shape = RoundedCornerShape(4.dp)
                                 )
                                 .clickable {
-                                    onUpdateLyricsSettings?.invoke { it.copy(highlightColor = colorOption) }
+                                    onUpdateLyricsSettings?.invoke {
+                                        it.copy(highlightColor = colorOption, customActiveColorHex = "")
+                                    }
                                 }
                         )
                     }

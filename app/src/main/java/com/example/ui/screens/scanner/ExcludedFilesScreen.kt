@@ -376,7 +376,7 @@ private fun ExcludedFileCard(
                 }
                 IconButton(
                     onClick = onDeleteClick,
-                    modifier = Modifier.size(38.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Delete,

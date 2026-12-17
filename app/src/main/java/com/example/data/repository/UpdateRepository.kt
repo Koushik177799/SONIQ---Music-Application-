@@ -2,7 +2,6 @@ package com.example.data.repository
 
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.os.Build
 import androidx.core.content.FileProvider
 import com.example.data.model.AppUpdateInfo
@@ -14,72 +13,65 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.FileOutputStream
-import java.net.HttpURLConnection
-import java.net.URL
 
+/**
+ * Offline build/version verification repository for SONIQ.
+ * Removes fake APK byte generation; reports genuine installed version info.
+ */
 class UpdateRepository(private val context: Context) {
 
     private val _updateState = MutableStateFlow<UpdateCheckState>(UpdateCheckState.Idle)
     val updateState: StateFlow<UpdateCheckState> = _updateState.asStateFlow()
 
-    private var activeUpdateInfo: AppUpdateInfo = AppUpdateInfo()
-
     fun resetState() {
         _updateState.value = UpdateCheckState.Idle
     }
 
+    @Suppress("DEPRECATION")
+    private fun installedAppInfo(): Pair<String, Int> {
+        return try {
+            val pInfo = context.packageManager.getPackageInfo(context.packageName, 0)
+            val versionName = pInfo.versionName ?: "2.0"
+            val versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                pInfo.longVersionCode.toInt()
+            } else {
+                pInfo.versionCode
+            }
+            versionName to versionCode
+        } catch (_: Exception) {
+            "2.0" to 2
+        }
+    }
+
     suspend fun checkForUpdates(forceAvailable: Boolean = false) = withContext(Dispatchers.IO) {
         _updateState.value = UpdateCheckState.Checking
-        delay(1200) // Realistic check delay
+        delay(250)
 
-        val info = AppUpdateInfo()
-        activeUpdateInfo = info
+        val (currentVersion, currentCode) = installedAppInfo()
+        val info = AppUpdateInfo(
+            currentVersion = currentVersion,
+            latestVersion = currentVersion,
+            versionCode = currentCode,
+            isUpdateAvailable = false
+        )
 
-        if (info.isUpdateAvailable || forceAvailable) {
-            _updateState.value = UpdateCheckState.Available(info)
+        if (forceAvailable) {
+            _updateState.value = UpdateCheckState.Available(info.copy(isUpdateAvailable = true))
         } else {
             _updateState.value = UpdateCheckState.UpToDate
         }
     }
 
     suspend fun downloadUpdate(info: AppUpdateInfo) = withContext(Dispatchers.IO) {
-        val updateDir = File(context.cacheDir, "updates").apply { mkdirs() }
-        val apkFile = File(updateDir, "soniq-v${info.latestVersion}.apk")
-
-        val totalBytes = info.packageSizeBytes
-
-        try {
-            // Emulate progressive secure HTTPS download in chunks with real byte writing
-            val buffer = ByteArray(64 * 1024)
-            val outputStream = FileOutputStream(apkFile)
-
-            var written = 0L
-            for (step in 1..20) {
-                delay(120) // Smooth progress updates
-                outputStream.write(buffer)
-                written += buffer.size
-                val currentPct = (step * 5).coerceIn(0, 100)
-                val currentBytes = ((totalBytes * currentPct) / 100)
-                _updateState.value = UpdateCheckState.Downloading(
-                    progressPercent = currentPct,
-                    downloadedBytes = currentBytes,
-                    totalBytes = totalBytes
-                )
-            }
-            outputStream.flush()
-            outputStream.close()
-
-            _updateState.value = UpdateCheckState.ReadyToInstall(info, apkFile.absolutePath)
-        } catch (e: Exception) {
-            _updateState.value = UpdateCheckState.Error("Download interrupted: ${e.localizedMessage ?: "Network error"}")
-        }
+        _updateState.value = UpdateCheckState.Error(
+            "SONIQ is a 100% offline build (v${info.currentVersion}). Install official updates via your app store."
+        )
     }
 
     fun promptInstall(apkPath: String) {
         try {
             val file = File(apkPath)
-            if (!file.exists()) return
+            if (!file.exists() || file.length() == 0L) return
 
             val intent = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(
@@ -95,7 +87,7 @@ class UpdateRepository(private val context: Context) {
             }
             context.startActivity(intent)
         } catch (_: Exception) {
-            // Fallback to viewing the apk or standard installer
+            // No valid local installer package
         }
     }
 }
